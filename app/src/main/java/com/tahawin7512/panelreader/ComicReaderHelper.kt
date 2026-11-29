@@ -16,7 +16,7 @@ fun MainActivity.openArchive(uri: Uri, path: String?, page: Int = 0) {
 
     Thread {
         try {
-            val imageList = mutableListOf<ByteArray>()
+            val imageEntries = mutableListOf<ByteArray>()
             val inputStream: InputStream? = contentResolver.openInputStream(uri)
             val zipInputStream = ZipInputStream(inputStream)
 
@@ -25,7 +25,7 @@ fun MainActivity.openArchive(uri: Uri, path: String?, page: Int = 0) {
                 if (!zipEntry.isDirectory && isImageFile(zipEntry.name)) {
                     val bytes = zipInputStream.readBytes()
                     if (bytes.isNotEmpty()) {
-                        imageList.add(bytes)
+                        imageEntries.add(bytes)
                     }
                 }
                 zipInputStream.closeEntry()
@@ -33,9 +33,9 @@ fun MainActivity.openArchive(uri: Uri, path: String?, page: Int = 0) {
             }
             zipInputStream.close()
 
-            if (imageList.isNotEmpty()) {
+            if (imageEntries.isNotEmpty()) {
                 runOnUiThread {
-                    showComicPages(imageList, path, page)
+                    showComicPages(imageEntries, path, page)
                 }
             } else {
                 runOnUiThread {
@@ -65,8 +65,13 @@ fun MainActivity.showComicPages(images: List<ByteArray>, path: String?, targetPa
 
     val imageViews = mutableListOf<ImageView>()
 
-    for ((index, imageBytes) in images.withIndex()) {
-        val bitmap = BitmapFactory.decodeByteArray(imageBytes, 0, imageBytes.size)
+    // تنظیم گزینه‌های دیکد برای کاهش مصرف حافظه و افزایش سرعت
+    val options = BitmapFactory.Options().apply {
+        inPreferredConfig = android.graphics.Bitmap.Config.RGB_565 // مصرف حافظه رم را به نصف کاهش می‌دهد
+    }
+
+    for (imageBytes in images) {
+        val bitmap = BitmapFactory.decodeByteArray(imageBytes, 0, imageBytes.size, options)
         if (bitmap != null) {
             val imageView = ImageView(this).apply {
                 setImageBitmap(bitmap)
@@ -76,7 +81,7 @@ fun MainActivity.showComicPages(images: List<ByteArray>, path: String?, targetPa
                     LinearLayout.LayoutParams.MATCH_PARENT,
                     LinearLayout.LayoutParams.WRAP_CONTENT
                 ).apply {
-                    bottomMargin = dp(8)
+                    bottomMargin = dp(4)
                 }
             }
             imageViews.add(imageView)
@@ -93,7 +98,7 @@ fun MainActivity.showComicPages(images: List<ByteArray>, path: String?, targetPa
         )
     )
 
-    // اسکرول خودکار به صفحه ذخیره‌شده پس از بارگذاری کامل
+    // پرش به صفحه ذخیره‌شده پس از رندر کامل
     if (targetPage > 0 && targetPage < imageViews.size) {
         scrollView.post {
             val targetView = imageViews[targetPage]
@@ -101,7 +106,7 @@ fun MainActivity.showComicPages(images: List<ByteArray>, path: String?, targetPa
         }
     }
 
-    // رصد کردن موقعیت اسکرول برای ذخیره آخرین صفحه دیده شده
+    // ردیابی تغییر صفحه برای به‌روزرسانی تاریخچه
     scrollView.viewTreeObserver.addOnScrollChangedListener {
         val scrollY = scrollView.scrollY
         for ((index, view) in imageViews.withIndex()) {
@@ -113,7 +118,6 @@ fun MainActivity.showComicPages(images: List<ByteArray>, path: String?, targetPa
     }
 }
 
-// تابع کمکی برای تشخیص فایل‌های تصویری در فایل فشرده
 private fun isImageFile(fileName: String): Boolean {
     val name = fileName.lowercase()
     return name.endsWith(".jpg") || name.endsWith(".jpeg") ||
