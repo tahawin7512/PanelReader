@@ -1,4 +1,3 @@
-
 package com.tahawin7512.panelreader
 
 import android.app.Activity
@@ -7,6 +6,8 @@ import android.content.res.ColorStateList
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Color
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -41,6 +42,26 @@ class MainActivity : Activity() {
         "jpg", "jpeg", "png", "gif", "bmp", "webp"
     )
 
+    private val purple = Color.rgb(105, 83, 220)
+    private val blue = Color.rgb(64, 125, 238)
+
+    private val pageBackground: Int
+        get() = if (darkMode) {
+            Color.rgb(17, 19, 29)
+        } else {
+            Color.rgb(246, 247, 252)
+        }
+
+    private val mainTextColor: Int
+        get() = if (darkMode) Color.WHITE else Color.rgb(32, 35, 49)
+
+    private val secondaryTextColor: Int
+        get() = if (darkMode) {
+            Color.rgb(174, 180, 199)
+        } else {
+            Color.rgb(112, 117, 137)
+        }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         buildScreen()
@@ -63,30 +84,10 @@ class MainActivity : Activity() {
     }
 
     private fun buildScreen() {
-        val dark = darkMode
-
-        val background = if (dark) {
-            Color.rgb(20, 21, 27)
-        } else {
-            Color.rgb(245, 246, 250)
-        }
-
-        val foreground = if (dark) {
-            Color.WHITE
-        } else {
-            Color.rgb(30, 32, 40)
-        }
-
-        window.statusBarColor = background
-        window.navigationBarColor = background
-
-        window.decorView.systemUiVisibility =
-            if (dark) 0 else View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR
-
         root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setBackgroundColor(background)
-            setPadding(dp(14), dp(10), dp(14), dp(10))
+            setBackgroundColor(pageBackground)
+            setPadding(dp(20), dp(12), dp(20), dp(12))
         }
 
         header = LinearLayout(this).apply {
@@ -94,21 +95,46 @@ class MainActivity : Activity() {
             gravity = Gravity.CENTER_VERTICAL
         }
 
+        val brandArea = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+
         val title = TextView(this).apply {
             text = "Panel Reader"
             textSize = 23f
-            setTextColor(foreground)
-            typeface = android.graphics.Typeface.DEFAULT_BOLD
+            setTextColor(mainTextColor)
+            typeface = Typeface.create(
+                "sans-serif",
+                Typeface.BOLD
+            )
         }
 
+        val subtitle = TextView(this).apply {
+            text = "YOUR PERSONAL READING SPACE"
+            textSize = 9f
+            letterSpacing = 0.12f
+            setTextColor(secondaryTextColor)
+        }
+
+        brandArea.addView(title)
+        brandArea.addView(subtitle)
+
         header.addView(
-            title,
-            LinearLayout.LayoutParams(0, dp(52), 1f)
+            brandArea,
+            LinearLayout.LayoutParams(0, dp(58), 1f)
         )
 
-        val themeButton = Button(this).apply {
-            text = if (dark) "Light" else "Dark"
-
+        val themeButton = TextView(this).apply {
+            text = if (darkMode) "☀" else "☾"
+            textSize = 23f
+            gravity = Gravity.CENTER
+            setTextColor(mainTextColor)
+            background = roundedBackground(
+                if (darkMode) Color.rgb(42, 45, 61)
+                else Color.rgb(232, 234, 246),
+                50
+            )
             setOnClickListener {
                 getSharedPreferences("settings", MODE_PRIVATE)
                     .edit()
@@ -119,52 +145,15 @@ class MainActivity : Activity() {
             }
         }
 
-        header.addView(themeButton)
+        header.addView(
+            themeButton,
+            LinearLayout.LayoutParams(dp(46), dp(46))
+        )
+
         root.addView(header)
 
-        openButton = Button(this).apply {
-            text = "Open file"
-            textSize = 16f
-
-            backgroundTintList = ColorStateList.valueOf(
-                Color.rgb(89, 107, 218)
-            )
-
-            setTextColor(Color.WHITE)
-
-            setOnClickListener {
-                openFilePicker()
-            }
-        }
-
-        root.addView(
-            openButton,
-            LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                dp(52)
-            ).apply {
-                topMargin = dp(8)
-                bottomMargin = dp(8)
-            }
-        )
-
-        statusText = TextView(this).apply {
-            text = "Choose a PDF, image, or CBZ file"
-            textSize = 14f
-            setTextColor(foreground)
-            gravity = Gravity.CENTER_VERTICAL
-        }
-
-        root.addView(
-            statusText,
-            LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                dp(38)
-            )
-        )
-
         contentArea = FrameLayout(this).apply {
-            setBackgroundColor(background)
+            setBackgroundColor(pageBackground)
         }
 
         root.addView(
@@ -176,9 +165,257 @@ class MainActivity : Activity() {
             )
         )
 
+        openButton = Button(this).apply {
+            text = "OPEN A FILE     →"
+            textSize = 15f
+            letterSpacing = 0.06f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(Color.WHITE)
+            background = gradientBackground(
+                purple,
+                blue,
+                18
+            )
+            backgroundTintList = null
+            isAllCaps = false
+
+            setOnClickListener {
+                openFilePicker()
+            }
+        }
+
+        root.addView(
+            openButton,
+            LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                dp(58)
+            ).apply {
+                topMargin = dp(10)
+                bottomMargin = dp(5)
+            }
+        )
+
+        statusText = TextView(this).apply {
+            text = "PDF  •  CBZ  •  IMAGES"
+            textSize = 11f
+            gravity = Gravity.CENTER
+            letterSpacing = 0.08f
+            setTextColor(secondaryTextColor)
+        }
+
+        root.addView(
+            statusText,
+            LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                dp(27)
+            )
+        )
+
         setContentView(root)
 
-        showMessage("Your comic reader is ready.")
+        updateSystemBars()
+        showHomeContent()
+    }
+
+    private fun showHomeContent() {
+        contentArea.removeAllViews()
+        contentArea.setBackgroundColor(pageBackground)
+
+        val home = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, dp(12), 0, dp(12))
+        }
+
+        val welcome = TextView(this).apply {
+            text = "WELCOME TO"
+            textSize = 11f
+            letterSpacing = 0.18f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(purple)
+        }
+
+        home.addView(
+            welcome,
+            LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply {
+                bottomMargin = dp(9)
+            }
+        )
+
+        val hero = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
+            background = gradientBackground(
+                if (darkMode) Color.rgb(69, 54, 151) else Color.rgb(91, 75, 195),
+                if (darkMode) Color.rgb(35, 91, 165) else Color.rgb(57, 119, 219),
+                26
+            )
+            setPadding(dp(22), dp(26), dp(22), dp(26))
+        }
+
+        val illustration = FrameLayout(this).apply {
+            background = roundedBackground(
+                Color.argb(45, 255, 255, 255),
+                24
+            )
+        }
+
+        val bookIcon = TextView(this).apply {
+            text = "▤"
+            textSize = 76f
+            gravity = Gravity.CENTER
+            setTextColor(Color.WHITE)
+            typeface = Typeface.create(
+                "sans-serif",
+                Typeface.NORMAL
+            )
+        }
+
+        illustration.addView(
+            bookIcon,
+            FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+            )
+        )
+
+        hero.addView(
+            illustration,
+            LinearLayout.LayoutParams(dp(116), dp(116)).apply {
+                bottomMargin = dp(22)
+            }
+        )
+
+        val heroTitle = TextView(this).apply {
+            text = "Every story,\none page at a time."
+            textSize = 27f
+            gravity = Gravity.CENTER
+            setTextColor(Color.WHITE)
+            typeface = Typeface.create(
+                "sans-serif",
+                Typeface.BOLD
+            )
+            setLineSpacing(dp(3).toFloat(), 1f)
+        }
+
+        hero.addView(heroTitle)
+
+        val heroDescription = TextView(this).apply {
+            text = "A beautiful place for your comics\nand favorite PDF books."
+            textSize = 13f
+            gravity = Gravity.CENTER
+            setTextColor(Color.rgb(231, 233, 255))
+            setLineSpacing(dp(4).toFloat(), 1f)
+        }
+
+        hero.addView(
+            heroDescription,
+            LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply {
+                topMargin = dp(13)
+            }
+        )
+
+        home.addView(
+            hero,
+            LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            )
+        )
+
+        val sectionTitle = TextView(this).apply {
+            text = "MADE FOR YOUR STORIES"
+            textSize = 11f
+            letterSpacing = 0.12f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(secondaryTextColor)
+        }
+
+        home.addView(
+            sectionTitle,
+            LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply {
+                topMargin = dp(24)
+                bottomMargin = dp(10)
+            }
+        )
+
+        val formats = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+        }
+
+        addFormatCard(formats, "PDF", "Books")
+        addFormatCard(formats, "CBZ", "Comics")
+        addFormatCard(formats, "IMG", "Pictures")
+
+        home.addView(
+            formats,
+            LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                dp(76)
+            )
+        )
+
+        contentArea.addView(
+            home,
+            FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+            )
+        )
+    }
+
+    private fun addFormatCard(
+        parent: LinearLayout,
+        format: String,
+        description: String
+    ) {
+        val card = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            background = roundedBackground(
+                if (darkMode) Color.rgb(35, 38, 52)
+                else Color.WHITE,
+                15
+            )
+            elevation = dp(2).toFloat()
+        }
+
+        val formatText = TextView(this).apply {
+            text = format
+            textSize = 16f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(if (darkMode) Color.rgb(164, 151, 255) else purple)
+        }
+
+        val descriptionText = TextView(this).apply {
+            text = description
+            textSize = 11f
+            setTextColor(secondaryTextColor)
+        }
+
+        card.addView(formatText)
+        card.addView(descriptionText)
+
+        val params = LinearLayout.LayoutParams(
+            0,
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            1f
+        )
+
+        params.marginEnd = dp(7)
+        params.marginStart = dp(7)
+
+        parent.addView(card, params)
     }
 
     private fun enterReaderMode() {
@@ -189,8 +426,8 @@ class MainActivity : Activity() {
         statusText.visibility = View.GONE
 
         root.setPadding(0, 0, 0, 0)
-
         contentArea.setBackgroundColor(Color.BLACK)
+        updateSystemBars()
     }
 
     private fun showHome() {
@@ -200,17 +437,51 @@ class MainActivity : Activity() {
         openButton.visibility = View.VISIBLE
         statusText.visibility = View.VISIBLE
 
-        root.setPadding(dp(14), dp(10), dp(14), dp(10))
+        root.setPadding(dp(20), dp(12), dp(20), dp(12))
 
-        val background = if (darkMode) {
-            Color.rgb(20, 21, 27)
+        updateSystemBars()
+        showHomeContent()
+    }
+
+    private fun updateSystemBars() {
+        val background = if (readerMode) {
+            Color.BLACK
         } else {
-            Color.rgb(245, 246, 250)
+            pageBackground
         }
 
-        contentArea.setBackgroundColor(background)
+        window.statusBarColor = background
+        window.navigationBarColor = background
 
-        showMessage("Your comic reader is ready.")
+        window.decorView.systemUiVisibility =
+            if (!readerMode && !darkMode) {
+                View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR
+            } else {
+                0
+            }
+    }
+
+    private fun roundedBackground(
+        color: Int,
+        radius: Int
+    ): GradientDrawable {
+        return GradientDrawable().apply {
+            setColor(color)
+            cornerRadius = dp(radius).toFloat()
+        }
+    }
+
+    private fun gradientBackground(
+        startColor: Int,
+        endColor: Int,
+        radius: Int
+    ): GradientDrawable {
+        return GradientDrawable(
+            GradientDrawable.Orientation.TL_BR,
+            intArrayOf(startColor, endColor)
+        ).apply {
+            cornerRadius = dp(radius).toFloat()
+        }
     }
 
     private fun openFilePicker() {
@@ -451,138 +722,4 @@ class MainActivity : Activity() {
 
                                     val bitmap = BitmapFactory
                                         .decodeByteArray(
-                                            bytes,
-                                            0,
-                                            bytes.size
-                                        )
-
-                                    if (bitmap != null) {
-                                        pages.add(
-                                            Pair(entry.name, bitmap)
-                                        )
-                                    }
-                                }
-                            }
-
-                            zip.closeEntry()
-                        }
-                    }
-
-                } ?: throw Exception("Cannot read archive")
-
-                pages.sortBy {
-                    it.first.lowercase()
-                }
-
-                if (pages.isEmpty()) {
-                    throw Exception("No readable images found")
-                }
-
-                runOnUiThread {
-                    showComicPages(pages)
-                }
-
-            } catch (error: Exception) {
-                runOnUiThread {
-                    showMessage(
-                        "Could not open archive: ${error.message}"
-                    )
-                }
-            }
-        }.start()
-    }
-
-    private fun showComicPages(
-        pages: List<Pair<String, Bitmap>>
-    ) {
-        contentArea.removeAllViews()
-
-        val scroll = ScrollView(this)
-
-        val pageContainer = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-        }
-
-        for ((_, bitmap) in pages) {
-
-            val image = ImageView(this).apply {
-                setImageBitmap(bitmap)
-                scaleType = ImageView.ScaleType.FIT_CENTER
-                adjustViewBounds = true
-                setBackgroundColor(Color.BLACK)
-            }
-
-            pageContainer.addView(
-                image,
-                LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT,
-                    ViewGroup.LayoutParams.WRAP_CONTENT
-                ).apply {
-                    bottomMargin = dp(5)
-                }
-            )
-        }
-
-        scroll.addView(pageContainer)
-
-        contentArea.addView(
-            scroll,
-            FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.MATCH_PARENT
-            )
-        )
-    }
-
-    private fun showMessage(message: String) {
-        readerMode = false
-
-        header.visibility = View.VISIBLE
-        openButton.visibility = View.VISIBLE
-        statusText.visibility = View.VISIBLE
-
-        root.setPadding(dp(14), dp(10), dp(14), dp(10))
-
-        val background = if (darkMode) {
-            Color.rgb(20, 21, 27)
-        } else {
-            Color.rgb(245, 246, 250)
-        }
-
-        contentArea.setBackgroundColor(background)
-
-        statusText.text = message
-        contentArea.removeAllViews()
-
-        val text = TextView(this).apply {
-            this.text = message
-            textSize = 17f
-            gravity = Gravity.CENTER
-
-            setTextColor(
-                if (darkMode) Color.WHITE else Color.DKGRAY
-            )
-
-            setPadding(
-                dp(24),
-                dp(24),
-                dp(24),
-                dp(24)
-            )
-        }
-
-        contentArea.addView(
-            text,
-            FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.MATCH_PARENT
-            )
-        )
-    }
-
-    private fun dp(value: Int): Int {
-        return (
-            value * resources.displayMetrics.density
-        ).toInt()
-    }
-}
+                                
