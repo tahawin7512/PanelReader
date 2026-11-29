@@ -1,4 +1,3 @@
-
 package com.tahawin7512.panelreader
 
 import android.app.Activity
@@ -426,7 +425,7 @@ class MainActivity : Activity() {
                 topMargin = dp(22)
             }
         )
-
+       
         val historyItems = readHistory()
 
         if (historyItems.isEmpty()) {
@@ -460,6 +459,7 @@ class MainActivity : Activity() {
             clipToPadding = false
         }
 
+        // اصلاح خطای LayoutParams
         scroll.addView(
             home,
             ViewGroup.LayoutParams(
@@ -721,7 +721,8 @@ class MainActivity : Activity() {
     }
 
     private fun clearHistory() {
-val items = readHistory()
+ 
+        val items = readHistory()
 
         for (item in items) {
             try {
@@ -753,7 +754,7 @@ val items = readHistory()
             "comic" -> openArchive(uri, item.path, item.page)
         }
     }
-    
+
     private fun saveFileToHistory(
         uri: Uri,
         name: String,
@@ -851,7 +852,7 @@ val items = readHistory()
                 0
             }
     }
-
+    
     private fun roundedBackground(
         color: Int,
         radius: Int
@@ -1258,5 +1259,3 @@ val items = readHistory()
         return (value * resources.displayMetrics.density).toInt()
     }
 }
-
-        
