@@ -1,7 +1,10 @@
 package com.tahawin7512.panelreader
 
 import android.content.Context
+import android.net.Uri
 import java.io.File
+import java.io.FileOutputStream
+import java.util.UUID
 
 // مدل داده‌ای برای ذخیره اطلاعات تاریخچه مطالعه
 data class HistoryItem(
@@ -12,7 +15,7 @@ data class HistoryItem(
     val timestamp: Long = System.currentTimeMillis()
 )
 
-// تابع برای خواندن تاریخچه از حافظه داخلی (به صورت ساده و امن)
+// خواندن تاریخچه از حافظه داخلی
 fun Context.readHistory(): MutableList<HistoryItem> {
     val list = mutableListOf<HistoryItem>()
     try {
@@ -34,12 +37,11 @@ fun Context.readHistory(): MutableList<HistoryItem> {
             }
         }
     } catch (e: Exception) {
-        // در صورت بروز خطا لیست خالی برمی‌گرداند
     }
     return list
 }
 
-// تابع برای ذخیره کردن تاریخچه در حافظه داخلی
+// ذخیره کردن تاریخچه در حافظه داخلی
 fun Context.saveHistory(historyList: List<HistoryItem>) {
     try {
         val file = File(filesDir, "reading_history.txt")
@@ -49,24 +51,25 @@ fun Context.saveHistory(historyList: List<HistoryItem>) {
         }
         file.writeText(sb.toString())
     } catch (e: Exception) {
-        // مدیریت خطا
     }
 }
 
-// تابع برای افزودن یا به‌روزرسانی یک آیتم در تاریخچه
-fun Context.addToHistory(path: String, name: String, type: String, page: Int = 0) {
+// افزودن یا به‌روزرسانی آیتم در تاریخچه
+fun Context.addToHistory(item: HistoryItem) {
     val history = readHistory()
-    history.removeAll { it.path == path }
-    history.add(0, HistoryItem(path = path, name = name, type = type, page = page))
-    
+    history.removeAll { it.path == item.path }
+    history.add(0, item)
     val limitedHistory = if (history.size > 50) history.subList(0, 50) else history
     saveHistory(limitedHistory)
 }
 
-// تابع برای به‌روزرسانی شماره صفحه فعلی در تاریخچه
+fun Context.addToHistory(path: String, name: String, type: String, page: Int = 0) {
+    addToHistory(HistoryItem(path = path, name = name, type = type, page = page))
+}
+
+// به‌روزرسانی شماره صفحه فعلی
 fun MainActivity.updateHistoryPage(path: String?, page: Int) {
     if (path.isNullOrEmpty()) return
-    
     val history = readHistory()
     val item = history.find { it.path == path }
     if (item != null) {
@@ -75,3 +78,102 @@ fun MainActivity.updateHistoryPage(path: String?, page: Int) {
     }
 }
 
+// حذف یک آیتم خاص از تاریخچه و حافظه
+fun MainActivity.deleteHistoryItem(item: HistoryItem) {
+    val items = readHistory()
+    val updated = items.filter { it.path != item.path }
+    saveHistory(updated)
+
+    try {
+        File(item.path).delete()
+    } catch (_: Exception) {
+    }
+
+    showHomeContent()
+}
+
+// پاک کردن کل تاریخچه
+fun MainActivity.clearHistory() {
+    val items = readHistory()
+    for (item in items) {
+        try {
+            File(item.path).delete()
+        } catch (_: Exception) {
+        }
+    }
+    saveHistory(emptyList())
+    showHomeContent()
+}
+
+// باز کردن یک آیتم از تاریخچه
+fun MainActivity.openHistoryItem(item: HistoryItem) {
+    val file = File(item.path)
+
+    if (!file.exists()) {
+        deleteHistoryItem(item)
+        showMessage("This saved file is no longer available.")
+        return
+    }
+
+    val uri = Uri.fromFile(file)
+
+    when (item.type) {
+        "pdf" -> openPdf(uri, item.path, item.page)
+        "comic" -> openArchive(uri, item.path, item.page)
+    }
+}
+
+// ذخیره فایل جدید در تاریخچه و باز کردن آن
+fun MainActivity.saveFileToHistory(
+    uri: Uri,
+    name: String,
+    type: String
+) {
+    Thread {
+        try {
+            val folder = File(filesDir, "reading_history")
+
+            if (!folder.exists()) {
+                folder.mkdirs()
+            }
+
+            val extension = if (type == "pdf") "pdf" else "cbz"
+            val destination = File(
+                folder,
+                "${UUID.randomUUID()}.$extension"
+            )
+
+            contentResolver.openInputStream(uri)?.use { input ->
+                FileOutputStream(destination).use { output ->
+                    input.copyTo(output)
+                }
+            } ?: throw Exception("Could not read the selected file")
+
+            val item = HistoryItem(
+                path = destination.absolutePath,
+                name = name,
+                type = type,
+                page = 0
+            )
+
+            runOnUiThread {
+                addToHistory(item)
+
+                val savedUri = Uri.fromFile(destination)
+
+                if (type == "pdf") {
+                    openPdf(savedUri, destination.absolutePath, 0)
+                } else {
+                    openArchive(savedUri, destination.absolutePath, 0)
+                }
+            }
+
+        } catch (error: Exception) {
+            runOnUiThread {
+                showMessage(
+                    "Could not save file: ${error.message}"
+                )
+            }
+        }
+    }.start()
+}
