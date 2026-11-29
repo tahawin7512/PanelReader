@@ -11,9 +11,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.provider.OpenableColumns
-import android.view.GestureDetector
 import android.view.Gravity
-import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.widget.Button
@@ -441,9 +439,11 @@ class MainActivity : Activity() {
                     else Color.WHITE,
                     14
                 )
-                            }
+            }
 
             home.addView(
+
+                
                 emptyText,
                 LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT,
@@ -885,7 +885,7 @@ class MainActivity : Activity() {
             putExtra(
                 Intent.EXTRA_MIME_TYPES,
                 arrayOf(
-                                        "application/pdf",
+                    "application/pdf",
                     "image/*",
                     "application/zip",
                     "application/vnd.comicbook+zip",
@@ -897,6 +897,7 @@ class MainActivity : Activity() {
         startActivityForResult(picker, 1001)
     }
 
+    
     @Deprecated("Deprecated by Android, kept for compatibility")
     override fun onActivityResult(
         requestCode: Int,
@@ -1029,70 +1030,52 @@ class MainActivity : Activity() {
                 )
             )
 
-            val pageInfo = TextView(this).apply {
-                text = ""
-                textSize = 14f
-                setTextColor(Color.WHITE)
-                gravity = Gravity.CENTER
-                setPadding(dp(16), dp(9), dp(16), dp(9))
-                background = roundedBackground(
-                    Color.argb(190, 45, 45, 55),
-                    18
-                )
-                visibility = View.GONE
-                alpha = 0f
-            }
-
-            val pageInfoParams = FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT,
-                Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
-            ).apply {
-                bottomMargin = dp(24)
-            }
-
-            contentArea.addView(pageInfo, pageInfoParams)
-
-            val hidePageInfo = Runnable {
-                pageInfo.animate()
-                    .alpha(0f)
-                    .setDuration(180)
-                    .withEndAction {
-                        pageInfo.visibility = View.GONE
-                    }
-                    .start()
-            }
-
             var currentPage = startPage.coerceAtLeast(0)
             var totalPages = 0
 
+            val pageBar = TextView(this).apply {
+                text = "TAP TO SHOW PAGE"
+                textSize = 12f
+                setTextColor(Color.WHITE)
+                gravity = Gravity.CENTER
+                setPadding(dp(16), dp(8), dp(16), dp(8))
+                background = roundedBackground(
+                    Color.argb(210, 45, 45, 55),
+                    18
+                )
+                isClickable = true
+                isFocusable = true
+            }
+
+            val pageBarParams = FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                dp(44),
+                Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
+            ).apply {
+                leftMargin = dp(24)
+                rightMargin = dp(24)
+                bottomMargin = dp(12)
+            }
+
+            contentArea.addView(pageBar, pageBarParams)
+
+            val hidePageInfo = Runnable {
+                pageBar.text = "TAP TO SHOW PAGE"
+            }
+
             fun showPageInfo() {
-                pageInfo.text = if (totalPages > 0) {
+                pageBar.text = if (totalPages > 0) {
                     "Page ${currentPage + 1} of $totalPages"
                 } else {
                     "Page ${currentPage + 1}"
                 }
 
-                pageInfo.removeCallbacks(hidePageInfo)
-                pageInfo.animate().cancel()
-                pageInfo.visibility = View.VISIBLE
-                pageInfo.alpha = 1f
-                pageInfo.postDelayed(hidePageInfo, 1500L)
+                pageBar.removeCallbacks(hidePageInfo)
+                pageBar.postDelayed(hidePageInfo, 1500L)
             }
 
-            val tapDetector = GestureDetector(
-                this,
-                object : GestureDetector.SimpleOnGestureListener() {
-                    override fun onSingleTapUp(e: MotionEvent): Boolean {
-                        showPageInfo()
-                        return true
-                    }
-                }
-            )
-
-            pdfView.setOnTouchListener { _, event ->
-                tapDetector.onTouchEvent(event)
-                false
+            pageBar.setOnClickListener {
+                showPageInfo()
             }
 
             pdfView.fromUri(uri)
