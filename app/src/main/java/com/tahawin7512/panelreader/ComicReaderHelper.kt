@@ -10,8 +10,9 @@ import android.widget.ScrollView
 import java.io.InputStream
 import java.util.zip.ZipInputStream
 
-fun MainActivity.openArchive(uri: Uri) {
+fun MainActivity.openArchive(uri: Uri, path: String?, page: Int) {
     enterReaderMode()
+    updateHistoryPage(path, page)
 
     Thread {
         try {
