@@ -1,8 +1,6 @@
 package com.tahawin7512.panelreader
 
 import android.content.Context
-import com.google.gson.Gson
-import com.google.gson.reflect.TypeToken
 import java.io.File
 
 // مدل داده‌ای برای ذخیره اطلاعات تاریخچه مطالعه
@@ -14,44 +12,54 @@ data class HistoryItem(
     val timestamp: Long = System.currentTimeMillis()
 )
 
-// تابع برای خواندن تاریخچه از حافظه داخلی
+// تابع برای خواندن تاریخچه از حافظه داخلی (به صورت ساده و امن)
 fun Context.readHistory(): MutableList<HistoryItem> {
-    returntry {
-        val file = File(filesDir, "reading_history.json")
-        if (!file.exists()) return mutableListOf()
-        
-        val jsonString = file.readText()
-        val type = object : TypeToken<MutableList<HistoryItem>>() {}.type
-        Gson().fromJson(jsonString, type) ?: mutableListOf()
+    val list = mutableListOf<HistoryItem>()
+    try {
+        val file = File(filesDir, "reading_history.txt")
+        if (file.exists()) {
+            file.readLines().forEach { line ->
+                val parts = line.split("|")
+                if (parts.size >= 5) {
+                    list.add(
+                        HistoryItem(
+                            path = parts[0],
+                            name = parts[1],
+                            type = parts[2],
+                            page = parts[3].toIntOrNull() ?: 0,
+                            timestamp = parts[4].toLongOrNull() ?: System.currentTimeMillis()
+                        )
+                    )
+                }
+            }
+        }
     } catch (e: Exception) {
-        mutableListOf()
+        // در صورت بروز خطا لیست خالی برمی‌گرداند
     }
+    return list
 }
 
 // تابع برای ذخیره کردن تاریخچه در حافظه داخلی
 fun Context.saveHistory(historyList: List<HistoryItem>) {
     try {
-        val file = File(filesDir, "reading_history.json")
-        val jsonString = Gson().toJson(historyList)
-        file.writeText(jsonString)
+        val file = File(filesDir, "reading_history.txt")
+        val sb = StringBuilder()
+        for (item in historyList) {
+            sb.append("${item.path}|${item.name}|${item.type}|${item.page}|${item.timestamp}\n")
+        }
+        file.writeText(sb.toString())
     } catch (e: Exception) {
-        // مدیریت خطا در صورت نوشتن ناموفق
+        // مدیریت خطا
     }
 }
 
-// تابع برای افزودن یا به‌روزرسانی یک آیتم در تاریخچه (با قابلیت جابجایی به بالای لیست)
+// تابع برای افزودن یا به‌روزرسانی یک آیتم در تاریخچه
 fun Context.addToHistory(path: String, name: String, type: String, page: Int = 0) {
     val history = readHistory()
-    
-    // اگر از قبل وجود داشت، آن را حذف می‌کنیم تا نسخه جدید به بالای لیست بیاید
     history.removeAll { it.path == path }
-    
-    // اضافه کردن آیتم جدید به ابتدای لیست
     history.add(0, HistoryItem(path = path, name = name, type = type, page = page))
     
-    // محدود کردن تعداد تاریخچه‌ها به 50 مورد آخر برای جلوگیری از حجم زیاد فایل
     val limitedHistory = if (history.size > 50) history.subList(0, 50) else history
-    
     saveHistory(limitedHistory)
 }
 
@@ -66,3 +74,4 @@ fun MainActivity.updateHistoryPage(path: String?, page: Int) {
         saveHistory(history)
     }
 }
+
