@@ -11,6 +11,7 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-latest
+
     steps:
       - name: Checkout source
         uses: actions/checkout@v4
@@ -27,7 +28,17 @@ jobs:
           gradle-version: 8.9
 
       - name: Extract launcher icons
-        run: unzip -o app/src/main/res/PanelReader_Icon_Resources.zip -d app/src/main/
+        run: |
+          mkdir -p app/src/main/res
+          unzip -o app/src/main/res/PanelReader_Icon_Resources.zip -d app/src/main/res/
+          mv app/src/main/res/res/mipmap-* app/src/main/res/
+          rm -rf app/src/main/res/res
+
+      - name: Verify launcher icons
+        run: |
+          for density in mdpi hdpi xhdpi xxhdpi xxxhdpi; do
+            test -f "app/src/main/res/mipmap-${density}/ic_launcher.png"
+          done
 
       - name: Build APK
         run: gradle --no-daemon assembleDebug
