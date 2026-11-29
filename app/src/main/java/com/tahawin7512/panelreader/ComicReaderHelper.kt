@@ -1,0 +1,98 @@
+package com.tahawin7512.panelreader
+
+import android.graphics.BitmapFactory
+import android.net.Uri
+import android.view.ViewGroup
+import android.widget.FrameLayout
+import android.widget.ImageView
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import java.io.InputStream
+import java.util.zip.ZipInputStream
+
+fun MainActivity.openArchive(uri: Uri) {
+    enterReaderMode()
+
+    Thread {
+        try {
+            val imageList = mutableListOf<ByteArray>()
+            val inputStream: InputStream? = contentResolver.openInputStream(uri)
+            val zipInputStream = ZipInputStream(inputStream)
+
+            var zipEntry = zipInputStream.nextEntry
+            while (zipEntry != null) {
+                if (!zipEntry.isDirectory && isImageFile(zipEntry.name)) {
+                    val bytes = zipInputStream.readBytes()
+                    if (bytes.isNotEmpty()) {
+                        imageList.add(bytes)
+                    }
+                }
+                zipInputStream.closeEntry()
+                zipEntry = zipInputStream.nextEntry
+            }
+            zipInputStream.close()
+
+            if (imageList.isNotEmpty()) {
+                runOnUiThread {
+                    showComicPages(imageList)
+                }
+            } else {
+                runOnUiThread {
+                    showMessage("No images found in archive")
+                }
+            }
+
+        } catch (error: Exception) {
+            runOnUiThread {
+                showMessage("Could not open archive: ${error.message}")
+            }
+        }
+    }.start()
+}
+
+fun MainActivity.showComicPages(images: List<ByteArray>) {
+    contentArea.removeAllViews()
+
+    val scrollView = ScrollView(this)
+    val container = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        layoutParams = ViewGroup.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT
+        )
+    }
+
+    for (imageBytes in images) {
+        val bitmap = BitmapFactory.decodeByteArray(imageBytes, 0, imageBytes.size)
+        if (bitmap != null) {
+            val imageView = ImageView(this).apply {
+                setImageBitmap(bitmap)
+                adjustViewBounds = true
+                scaleType = ImageView.ScaleType.FIT_CENTER
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply {
+                    bottomMargin = dp(8)
+                }
+            }
+            container.addView(imageView)
+        }
+    }
+
+    scrollView.addView(container)
+    contentArea.addView(
+        scrollView,
+        FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.MATCH_PARENT
+        )
+    )
+}
+
+// تابع کمکی برای تشخیص فایل‌های تصویری در فایل فشرده
+private fun isImageFile(fileName: String): Boolean {
+    val name = fileName.lowercase()
+    return name.endsWith(".jpg") || name.endsWith(".jpeg") ||
+           name.endsWith(".png") || name.endsWith(".webp")
+}
