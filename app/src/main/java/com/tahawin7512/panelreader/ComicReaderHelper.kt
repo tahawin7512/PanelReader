@@ -54,7 +54,7 @@ fun MainActivity.openArchive(uri: Uri, path: String?, page: Int = 0) {
     }.start()
 }
 
-// نمایش بهینه صفحات بدون نیاز به کتابخانه‌های خارجی سنگین
+// نمایش بهینه صفحات همراه با رفع مشکل بازگشت به صفحه اول
 fun MainActivity.showComicPagesOptimized(path: String, imageNames: List<String>, targetPage: Int) {
     contentArea.removeAllViews()
 
@@ -69,7 +69,6 @@ fun MainActivity.showComicPagesOptimized(path: String, imageNames: List<String>,
 
     val imageViews = mutableListOf<ImageView>()
 
-    // ایجاد نمای خالی برای تمام صفحات به صورت آنی
     for ((index, imageName) in imageNames.withIndex()) {
         val imageView = ImageView(this).apply {
             adjustViewBounds = true
@@ -80,7 +79,7 @@ fun MainActivity.showComicPagesOptimized(path: String, imageNames: List<String>,
             ).apply {
                 bottomMargin = dp(4)
             }
-            tag = imageName // ذخیره نام فایل برای لود بعدی
+            tag = imageName
         }
         imageViews.add(imageView)
         container.addView(imageView)
@@ -95,36 +94,49 @@ fun MainActivity.showComicPagesOptimized(path: String, imageNames: List<String>,
         )
     )
 
-    // بارگذاری تصویر صفحه اول و صفحات اطراف به صورت آنی در پس‌زمینه
-    loadImagesBatch(path, imageNames, imageViews, 0, imageNames.size.coerceAtMost(5))
+    var isReadyToSave = false
 
-    // پرش به صفحه ذخیره‌شده
+    // بارگذاری دسته اولیه تصاویر
+    val initialStart = (targetPage - 2).coerceAtLeast(0)
+    val initialEnd = (targetPage + 3).coerceAtMost(imageNames.size)
+    loadImagesBatch(path, imageNames, imageViews, initialStart, initialEnd)
+
+    // پرش مستقیم به صفحه ذخیره‌شده
     if (targetPage > 0 && targetPage < imageViews.size) {
         scrollView.post {
             val targetView = imageViews[targetPage]
-            scrollView.smoothScrollTo(0, targetView.top)
-            loadImagesBatch(path, imageNames, imageViews, (targetPage - 2).coerceAtLeast(0), (targetPage + 3).coerceAtMost(imageNames.size))
+            scrollView.scrollTo(0, targetView.top)
+            
+            // فعال‌سازی ذخیره تاریخچه پس از پرش کامل به صفحه مورد نظر
+            scrollView.postDelayed({
+                isReadyToSave = true
+            }, 400)
+        }
+    } else {
+        scrollView.post {
+            isReadyToSave = true
         }
     }
 
-    // رصد اسکرول برای بارگذاری تصاویر هنگام رسیدن به آن‌ها و ذخیره تاریخچه
+    // رصد اسکرول با محافظ جلوگیری از بازنشانی صفحه
     scrollView.viewTreeObserver.addOnScrollChangedListener {
+        if (!isReadyToSave) return@addOnScrollChangedListener
+
         val scrollY = scrollView.scrollY
         for ((index, view) in imageViews.withIndex()) {
             if (view.top <= scrollY + 1000 && view.bottom >= scrollY - 500) {
-                // لود کردن تصویر در صورت خالی بودن
                 if (view.drawable == null) {
                     loadSingleImage(path, imageNames[index], view)
                 }
                 if (view.top <= scrollY + 200 && view.bottom > scrollY + 200) {
                     updateHistoryPage(path, index)
+                    break
                 }
             }
         }
     }
 }
 
-// تابع بارگذاری دسته‌ای تصاویر برای سرعت بالا
 private fun loadImagesBatch(zipFilePath: String, imageNames: List<String>, imageViews: List<ImageView>, start: Int, end: Int) {
     Thread {
         try {
@@ -153,7 +165,6 @@ private fun loadImagesBatch(zipFilePath: String, imageNames: List<String>, image
     }.start()
 }
 
-// لود کردن تک تصویر هنگام اسکرول
 private fun loadSingleImage(zipFilePath: String, imageName: String, imageView: ImageView) {
     Thread {
         try {
