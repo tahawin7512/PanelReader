@@ -10,6 +10,7 @@ import android.widget.ScrollView
 import java.io.File
 import java.io.InputStream
 import java.util.zip.ZipFile
+import java.util.concurrent.Executors
 
 // باز کردن آرشیو به صورت آنی و بهینه
 fun MainActivity.openArchive(uri: Uri, path: String?, page: Int = 0) {
@@ -54,7 +55,7 @@ fun MainActivity.openArchive(uri: Uri, path: String?, page: Int = 0) {
     }.start()
 }
 
-// نمایش بهینه صفحات همراه با رفع مشکل بازگشت به صفحه اول
+// نمایش بهینه صفحات با سیستم هوشمند ضد گیر کردن در اسکرول‌های سریع
 fun MainActivity.showComicPagesOptimized(path: String, imageNames: List<String>, targetPage: Int) {
     contentArea.removeAllViews()
 
@@ -95,11 +96,26 @@ fun MainActivity.showComicPagesOptimized(path: String, imageNames: List<String>,
     )
 
     var isReadyToSave = false
+    var lastLoadedCenter = -1
+    
+    // استفاده از یک ترد‌پول تک‌مقصد برای مدیریت صف بارگذاری بدون ایجاد تداخل
+    val loadExecutor = Executors.newSingleThreadExecutor()
 
-    // بارگذاری دسته اولیه تصاویر
-    val initialStart = (targetPage - 2).coerceAtLeast(0)
-    val initialEnd = (targetPage + 3).coerceAtMost(imageNames.size)
-    loadImagesBatch(path, imageNames, imageViews, initialStart, initialEnd)
+    val loadWindow = { centerIndex: Int ->
+        // افزایش محدوده پیش‌بارگذاری برای پوشش اسکرول‌های سریع (۱۰ صفحه قبل و ۱۵ صفحه بعد)
+        val start = (centerIndex - 10).coerceAtLeast(0)
+        val end = (centerIndex + 15).coerceAtMost(imageNames.size)
+        
+        if (centerIndex != lastLoadedCenter) {
+            lastLoadedCenter = centerIndex
+            loadExecutor.submit {
+                loadImagesBatch(path, imageNames, imageViews, start, end)
+            }
+        }
+    }
+
+    // بارگذاری اولیه اطراف صفحه هدف
+    loadWindow(targetPage)
 
     // پرش مستقیم به صفحه ذخیره‌شده
     if (targetPage > 0 && targetPage < imageViews.size) {
@@ -107,7 +123,6 @@ fun MainActivity.showComicPagesOptimized(path: String, imageNames: List<String>,
             val targetView = imageViews[targetPage]
             scrollView.scrollTo(0, targetView.top)
             
-            // فعال‌سازی ذخیره تاریخچه پس از پرش کامل به صفحه مورد نظر
             scrollView.postDelayed({
                 isReadyToSave = true
             }, 400)
@@ -118,17 +133,22 @@ fun MainActivity.showComicPagesOptimized(path: String, imageNames: List<String>,
         }
     }
 
-    // رصد اسکرول با محافظ جلوگیری از بازنشانی صفحه
+    // رصد هوشمند موقعیت اسکرول
     scrollView.viewTreeObserver.addOnScrollChangedListener {
-        if (!isReadyToSave) return@addOnScrollChangedListener
+        if (imageViews.isEmpty()) return@addOnScrollChangedListener
 
         val scrollY = scrollView.scrollY
-        for ((index, view) in imageViews.withIndex()) {
-            if (view.top <= scrollY + 1000 && view.bottom >= scrollY - 500) {
-                if (view.drawable == null) {
-                    loadSingleImage(path, imageNames[index], view)
-                }
-                if (view.top <= scrollY + 200 && view.bottom > scrollY + 200) {
+        val totalHeight = container.height - scrollView.height
+        
+        val progress = if (totalHeight > 0) (scrollY.toFloat() / totalHeight).coerceIn(0f, 1f) else 0f
+        val estimatedIndex = (progress * (imageNames.size - 1)).toInt().coerceIn(0, imageNames.size - 1)
+
+        // فراخوانی بازه جدید حتی با اسکرول‌های سریع و ناگهانی
+        loadWindow(estimatedIndex)
+
+        if (isReadyToSave) {
+            for ((index, view) in imageViews.withIndex()) {
+                if (view.top <= scrollY + 400 && view.bottom >= scrollY - 200) {
                     updateHistoryPage(path, index)
                     break
                 }
@@ -137,56 +157,45 @@ fun MainActivity.showComicPagesOptimized(path: String, imageNames: List<String>,
     }
 }
 
+// تابع بارگذاری دسته‌ای بهینه شده برای واکنش سریع به جابجایی‌ها
 private fun loadImagesBatch(zipFilePath: String, imageNames: List<String>, imageViews: List<ImageView>, start: Int, end: Int) {
-    Thread {
-        try {
-            val zipFile = ZipFile(File(zipFilePath))
-            val options = BitmapFactory.Options().apply {
-                inPreferredConfig = android.graphics.Bitmap.Config.RGB_565
-            }
-            for (i in start until end) {
-                if (i in imageViews.indices && imageViews[i].drawable == null) {
+    try {
+        val zipFile = ZipFile(File(zipFilePath))
+        val options = BitmapFactory.Options().apply {
+            inPreferredConfig = android.graphics.Bitmap.Config.RGB_565
+        }
+        
+        // اولویت‌بندی صفحات نزدیک‌تر به ایندکس فعلی
+        for (i in start until end) {
+            if (i in imageViews.indices) {
+                val imageView = imageViews[i]
+                var needsLoad = false
+                
+                imageView.post {
+                    needsLoad = (imageView.drawable == null)
+                }
+                
+                // وقفه‌ی بسیار ناچیز برای همگام‌سازی ترد اصلی
+                Thread.sleep(2)
+
+                if (needsLoad) {
                     val entry = zipFile.getEntry(imageNames[i])
                     if (entry != null) {
                         val input = zipFile.getInputStream(entry)
                         val bitmap = BitmapFactory.decodeStream(input, null, options)
                         input.close()
                         if (bitmap != null) {
-                            imageViews[i].post {
-                                imageViews[i].setImageBitmap(bitmap)
+                            imageView.post {
+                                imageView.setImageBitmap(bitmap)
                             }
                         }
                     }
                 }
             }
-            zipFile.close()
-        } catch (e: Exception) {
         }
-    }.start()
-}
-
-private fun loadSingleImage(zipFilePath: String, imageName: String, imageView: ImageView) {
-    Thread {
-        try {
-            val zipFile = ZipFile(File(zipFilePath))
-            val entry = zipFile.getEntry(imageName)
-            if (entry != null) {
-                val input = zipFile.getInputStream(entry)
-                val options = BitmapFactory.Options().apply {
-                    inPreferredConfig = android.graphics.Bitmap.Config.RGB_565
-                }
-                val bitmap = BitmapFactory.decodeStream(input, null, options)
-                input.close()
-                zipFile.close()
-                if (bitmap != null) {
-                    imageView.post {
-                        imageView.setImageBitmap(bitmap)
-                    }
-                }
-            }
-        } catch (e: Exception) {
-        }
-    }.start()
+        zipFile.close()
+    } catch (e: Exception) {
+    }
 }
 
 private fun isImageFile(fileName: String): Boolean {
@@ -194,3 +203,4 @@ private fun isImageFile(fileName: String): Boolean {
     return name.endsWith(".jpg") || name.endsWith(".jpeg") ||
            name.endsWith(".png") || name.endsWith(".webp")
 }
+
