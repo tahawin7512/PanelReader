@@ -1,9 +1,8 @@
-
 name: Build Panel Reader APK
 
 on:
   push:
-    branches: [ "main" ]
+    branches: [ "main", "feature/reading-history" ]
   workflow_dispatch:
 
 permissions:
@@ -26,6 +25,9 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: 8.9
+
+      - name: Extract launcher icons
+        run: unzip -o app/src/main/res/PanelReader_Icon_Resources.zip -d app/src/main/
 
       - name: Build APK
         run: gradle --no-daemon assembleDebug
