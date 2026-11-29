@@ -230,7 +230,7 @@ class MainActivity : Activity() {
         showHomeContent()
     }
 
-    private fun showHomeContent() {
+    fun showHomeContent() {
         contentArea.removeAllViews()
         contentArea.setBackgroundColor(pageBackground)
 
