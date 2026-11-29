@@ -38,7 +38,7 @@ class MainActivity : Activity() {
     )
 
     private lateinit var root: LinearLayout
-    private lateinit var contentArea: FrameLayout
+    lateinit var contentArea: FrameLayout
     private lateinit var statusText: TextView
     private lateinit var header: LinearLayout
     private lateinit var openButton: Button
@@ -688,7 +688,7 @@ class MainActivity : Activity() {
         saveHistory(updated)
     }
 
-    private fun updateHistoryPage(
+    fun updateHistoryPage(
         path: String?,
         page: Int
     ) {
@@ -810,7 +810,7 @@ class MainActivity : Activity() {
         }.start()
     }
 
-    private fun enterReaderMode() {
+    fun enterReaderMode() {
         readerMode = true
 
         header.visibility = View.GONE
@@ -854,7 +854,7 @@ class MainActivity : Activity() {
             }
     }
 
-    private fun roundedBackground(
+    fun roundedBackground(
         color: Int,
         radius: Int
     ): GradientDrawable {
@@ -1217,12 +1217,12 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun showMessage(message: String) {
+    fun showMessage(message: String) {
         showHome()
         statusText.text = message
     }
 
-    private fun dp(value: Int): Int {
+    fun dp(value: Int): Int {
         return (value * resources.displayMetrics.density).toInt()
     }
 }
