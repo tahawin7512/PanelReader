@@ -10,7 +10,7 @@ import android.widget.ScrollView
 import java.io.InputStream
 import java.util.zip.ZipInputStream
 
-fun MainActivity.openArchive(uri: Uri, path: String?, page: Int) {
+fun MainActivity.openArchive(uri: Uri, path: String?, page: Int = 0) {
     enterReaderMode()
     updateHistoryPage(path, page)
 
@@ -35,7 +35,7 @@ fun MainActivity.openArchive(uri: Uri, path: String?, page: Int) {
 
             if (imageList.isNotEmpty()) {
                 runOnUiThread {
-                    showComicPages(imageList)
+                    showComicPages(imageList, path, page)
                 }
             } else {
                 runOnUiThread {
@@ -51,7 +51,7 @@ fun MainActivity.openArchive(uri: Uri, path: String?, page: Int) {
     }.start()
 }
 
-fun MainActivity.showComicPages(images: List<ByteArray>) {
+fun MainActivity.showComicPages(images: List<ByteArray>, path: String?, targetPage: Int) {
     contentArea.removeAllViews()
 
     val scrollView = ScrollView(this)
@@ -63,7 +63,9 @@ fun MainActivity.showComicPages(images: List<ByteArray>) {
         )
     }
 
-    for (imageBytes in images) {
+    val imageViews = mutableListOf<ImageView>()
+
+    for ((index, imageBytes) in images.withIndex()) {
         val bitmap = BitmapFactory.decodeByteArray(imageBytes, 0, imageBytes.size)
         if (bitmap != null) {
             val imageView = ImageView(this).apply {
@@ -77,6 +79,7 @@ fun MainActivity.showComicPages(images: List<ByteArray>) {
                     bottomMargin = dp(8)
                 }
             }
+            imageViews.add(imageView)
             container.addView(imageView)
         }
     }
@@ -89,6 +92,25 @@ fun MainActivity.showComicPages(images: List<ByteArray>) {
             ViewGroup.LayoutParams.MATCH_PARENT
         )
     )
+
+    // اسکرول خودکار به صفحه ذخیره‌شده پس از بارگذاری کامل
+    if (targetPage > 0 && targetPage < imageViews.size) {
+        scrollView.post {
+            val targetView = imageViews[targetPage]
+            scrollView.smoothScrollTo(0, targetView.top)
+        }
+    }
+
+    // رصد کردن موقعیت اسکرول برای ذخیره آخرین صفحه دیده شده
+    scrollView.viewTreeObserver.addOnScrollChangedListener {
+        val scrollY = scrollView.scrollY
+        for ((index, view) in imageViews.withIndex()) {
+            if (view.top <= scrollY + 200 && view.bottom > scrollY + 200) {
+                updateHistoryPage(path, index)
+                break
+            }
+        }
+    }
 }
 
 // تابع کمکی برای تشخیص فایل‌های تصویری در فایل فشرده
