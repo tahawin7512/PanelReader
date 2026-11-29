@@ -51,13 +51,22 @@ class MainActivity : Activity() {
 
     private fun buildScreen() {
         val dark = darkMode
-        val background = if (dark) Color.rgb(20, 21, 27)
-            else Color.rgb(245, 246, 250)
-        val foreground = if (dark) Color.WHITE
-            else Color.rgb(30, 32, 40)
+
+        val background = if (dark) {
+            Color.rgb(20, 21, 27)
+        } else {
+            Color.rgb(245, 246, 250)
+        }
+
+        val foreground = if (dark) {
+            Color.WHITE
+        } else {
+            Color.rgb(30, 32, 40)
+        }
 
         window.statusBarColor = background
         window.navigationBarColor = background
+
         window.decorView.systemUiVisibility =
             if (dark) 0 else View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR
 
@@ -86,11 +95,13 @@ class MainActivity : Activity() {
 
         val themeButton = Button(this).apply {
             text = if (dark) "Light" else "Dark"
+
             setOnClickListener {
                 getSharedPreferences("settings", MODE_PRIVATE)
                     .edit()
                     .putBoolean("dark_mode", !darkMode)
                     .apply()
+
                 recreate()
             }
         }
@@ -101,11 +112,16 @@ class MainActivity : Activity() {
         val openButton = Button(this).apply {
             text = "Open file"
             textSize = 16f
+
             backgroundTintList = ColorStateList.valueOf(
                 Color.rgb(89, 107, 218)
             )
+
             setTextColor(Color.WHITE)
-            setOnClickListener { openFilePicker() }
+
+            setOnClickListener {
+                openFilePicker()
+            }
         }
 
         root.addView(
@@ -148,6 +164,7 @@ class MainActivity : Activity() {
         )
 
         setContentView(root)
+
         showMessage("Your comic reader is ready.")
     }
 
@@ -155,6 +172,7 @@ class MainActivity : Activity() {
         val picker = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
             addCategory(Intent.CATEGORY_OPENABLE)
             type = "*/*"
+
             putExtra(
                 Intent.EXTRA_MIME_TYPES,
                 arrayOf(
@@ -166,6 +184,7 @@ class MainActivity : Activity() {
                 )
             )
         }
+
         startActivityForResult(picker, 1001)
     }
 
@@ -178,7 +197,9 @@ class MainActivity : Activity() {
         super.onActivityResult(requestCode, resultCode, data)
 
         if (requestCode == 1001 && resultCode == RESULT_OK) {
-            data?.data?.let { openUri(it) }
+            data?.data?.let {
+                openUri(it)
+            }
         }
     }
 
@@ -191,7 +212,9 @@ class MainActivity : Activity() {
             else -> null
         }
 
-        if (uri != null) openUri(uri)
+        if (uri != null) {
+            openUri(uri)
+        }
     }
 
     @Suppress("DEPRECATION")
@@ -217,10 +240,12 @@ class MainActivity : Activity() {
                 null,
                 null
             )?.use { cursor ->
+
                 if (cursor.moveToFirst()) {
                     val index = cursor.getColumnIndex(
                         OpenableColumns.DISPLAY_NAME
                     )
+
                     if (index >= 0) {
                         name = cursor.getString(index) ?: ""
                     }
@@ -236,27 +261,43 @@ class MainActivity : Activity() {
 
     private fun openUri(uri: Uri) {
         val name = getDisplayName(uri)
-        val extension = name.substringAfterLast('.', "").lowercase()
+
+        val extension = name
+            .substringAfterLast('.', "")
+            .lowercase()
+
         val mime = contentResolver.getType(uri) ?: ""
 
         when {
-            extension == "pdf" || mime == "application/pdf" ->
+            extension == "pdf" ||
+                mime == "application/pdf" -> {
                 openPdf(uri)
+            }
 
-            extension in imageExtensions || mime.startsWith("image/") ->
+            extension in imageExtensions ||
+                mime.startsWith("image/") -> {
                 openImage(uri)
+            }
 
             extension == "cbz" ||
                 extension == "zip" ||
                 mime == "application/zip" ||
-                mime == "application/vnd.comicbook+zip" ->
+                mime == "application/vnd.comicbook+zip" -> {
                 openArchive(uri)
+            }
 
-            extension == "cbr" || extension == "rar" ->
-                showMessage("RAR/CBR support is not available yet.")
+            extension == "cbr" ||
+                extension == "rar" -> {
+                showMessage(
+                    "RAR/CBR support is not available yet."
+                )
+            }
 
-            else ->
-                showMessage("This file format is not supported yet.")
+            else -> {
+                showMessage(
+                    "This file format is not supported yet."
+                )
+            }
         }
     }
 
@@ -277,14 +318,15 @@ class MainActivity : Activity() {
 
             pdfView.fromUri(uri)
                 .enableSwipe(true)
-                .swipeVertical(true)
                 .pageFling(false)
                 .load()
 
             statusText.text = getDisplayName(uri)
 
         } catch (error: Exception) {
-            showMessage("Could not open PDF: ${error.message}")
+            showMessage(
+                "Could not open PDF: ${error.message}"
+            )
         }
     }
 
@@ -295,7 +337,9 @@ class MainActivity : Activity() {
             try {
                 val bitmap = contentResolver
                     .openInputStream(uri)
-                    ?.use { BitmapFactory.decodeStream(it) }
+                    ?.use {
+                        BitmapFactory.decodeStream(it)
+                    }
                     ?: throw Exception("Image could not be decoded")
 
                 runOnUiThread {
@@ -326,7 +370,7 @@ class MainActivity : Activity() {
 
         scroll.addView(
             image,
-            ScrollView.LayoutParams(
+            ViewGroup.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT
             )
@@ -349,6 +393,7 @@ class MainActivity : Activity() {
                 val pages = mutableListOf<Pair<String, Bitmap>>()
 
                 contentResolver.openInputStream(uri)?.use { stream ->
+
                     ZipInputStream(stream).use { zip ->
 
                         while (true) {
@@ -380,9 +425,12 @@ class MainActivity : Activity() {
                             zip.closeEntry()
                         }
                     }
+
                 } ?: throw Exception("Cannot read archive")
 
-                pages.sortBy { it.first.lowercase() }
+                pages.sortBy {
+                    it.first.lowercase()
+                }
 
                 if (pages.isEmpty()) {
                     throw Exception("No readable images found")
@@ -390,6 +438,7 @@ class MainActivity : Activity() {
 
                 runOnUiThread {
                     showComicPages(pages)
+
                     statusText.text =
                         "${getDisplayName(uri)} - ${pages.size} pages"
                 }
@@ -416,6 +465,7 @@ class MainActivity : Activity() {
         }
 
         for ((_, bitmap) in pages) {
+
             val image = ImageView(this).apply {
                 setImageBitmap(bitmap)
                 scaleType = ImageView.ScaleType.FIT_CENTER
@@ -453,10 +503,17 @@ class MainActivity : Activity() {
             this.text = message
             textSize = 17f
             gravity = Gravity.CENTER
+
             setTextColor(
                 if (darkMode) Color.WHITE else Color.DKGRAY
             )
-            setPadding(dp(24), dp(24), dp(24), dp(24))
+
+            setPadding(
+                dp(24),
+                dp(24),
+                dp(24),
+                dp(24)
+            )
         }
 
         contentArea.addView(
@@ -469,6 +526,8 @@ class MainActivity : Activity() {
     }
 
     private fun dp(value: Int): Int {
-        return (value * resources.displayMetrics.density).toInt()
+        return (
+            value * resources.displayMetrics.density
+        ).toInt()
     }
 }
