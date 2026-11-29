@@ -10,7 +10,7 @@ import java.util.UUID
 data class HistoryItem(
     val path: String,
     val name: String,
-    val type: String, // "pdf", "comic", "image"
+    val type: String, // "pdf" یا "comic"
     var page: Int = 0,
     val timestamp: Long = System.currentTimeMillis()
 )
@@ -54,10 +54,11 @@ fun Context.saveHistory(historyList: List<HistoryItem>) {
     }
 }
 
-// افزودن یا به‌روزرسانی آیتم در تاریخچه
+// افزودن یا به‌روزرسانی هوشمند آیتم در تاریخچه (جلوگیری از ایجاد رکورد تکراری)
 fun Context.addToHistory(item: HistoryItem) {
     val history = readHistory()
-    history.removeAll { it.path == item.path }
+    // حذف موارد مشابه بر اساس مسیر یا نام فایل تا تکرار نشوند
+    history.removeAll { it.path == item.path || it.name == item.name }
     history.add(0, item)
     val limitedHistory = if (history.size > 50) history.subList(0, 50) else history
     saveHistory(limitedHistory)
@@ -70,12 +71,14 @@ fun Context.addToHistory(path: String, name: String, type: String, page: Int = 0
 // به‌روزرسانی شماره صفحه فعلی
 fun MainActivity.updateHistoryPage(path: String?, page: Int) {
     if (path.isNullOrEmpty()) return
-    val history = readHistory()
-    val item = history.find { it.path == path }
-    if (item != null) {
-        item.page = page
-        saveHistory(history)
-    }
+    Thread {
+        val history = readHistory()
+        val item = history.find { it.path == path }
+        if (item != null && item.page != page) {
+            item.page = page
+            saveHistory(history)
+        }
+    }.start()
 }
 
 // حذف یک آیتم خاص از تاریخچه و حافظه
@@ -117,13 +120,14 @@ fun MainActivity.openHistoryItem(item: HistoryItem) {
 
     val uri = Uri.fromFile(file)
 
-    when (item.type) {
+    when (item.type.lowercase()) {
         "pdf" -> openPdf(uri, item.path, item.page)
-        "comic" -> openArchive(uri, item.path, item.page)
+        "comic", "cbz" -> openArchive(uri, item.path, item.page)
+        else -> openArchive(uri, item.path, item.page)
     }
 }
 
-// ذخیره فایل جدید در تاریخچه و باز کردن آن
+// ذخیره فایل جدید یا بازآفرینی هوشمند از فایل منیجر (حفظ صفحه آخر و جلوگیری از تکرار)
 fun MainActivity.saveFileToHistory(
     uri: Uri,
     name: String,
@@ -132,39 +136,57 @@ fun MainActivity.saveFileToHistory(
     Thread {
         try {
             val folder = File(filesDir, "reading_history")
-
             if (!folder.exists()) {
                 folder.mkdirs()
             }
 
-            val extension = if (type == "pdf") "pdf" else "cbz"
-            val destination = File(
-                folder,
-                "${UUID.randomUUID()}.$extension"
-            )
+            val normalizedType = if (type.lowercase() == "cbz" || type.lowercase() == "comic") "comic" else "pdf"
+            val extension = if (normalizedType == "pdf") "pdf" else "cbz"
 
-            contentResolver.openInputStream(uri)?.use { input ->
-                FileOutputStream(destination).use { output ->
-                    input.copyTo(output)
+            // بررسی اینکه آیا این فایل قبلاً در تاریخچه بوده است یا نه
+            val history = readHistory()
+            val existingItem = history.find { it.name == name && it.type == normalizedType }
+
+            val destination: File
+            val targetPage: Int
+
+            if (existingItem != null && File(existingItem.path).exists()) {
+                // اگر فایل قبلاً وجود داشته، از همان مسیر قبلی استفاده می‌کنیم و صفحه ذخیره‌شده حفظ می‌شود!
+                destination = File(existingItem.path)
+                targetPage = existingItem.page
+
+                contentResolver.openInputStream(uri)?.use { input ->
+                    FileOutputStream(destination).use { output ->
+                        input.copyTo(output)
+                    }
                 }
-            } ?: throw Exception("Could not read the selected file")
+            } else {
+                // اگر فایل کاملاً جدید است، یک مسیر جدید می‌سازیم و صفحه را صفر در نظر می‌گیریم
+                destination = File(folder, "${UUID.randomUUID()}.$extension")
+                contentResolver.openInputStream(uri)?.use { input ->
+                    FileOutputStream(destination).use { output ->
+                        input.copyTo(output)
+                    }
+                } ?: throw Exception("Could not read the selected file")
+                targetPage = 0
+            }
 
             val item = HistoryItem(
                 path = destination.absolutePath,
                 name = name,
-                type = type,
-                page = 0
+                type = normalizedType,
+                page = targetPage,
+                timestamp = System.currentTimeMillis()
             )
 
             runOnUiThread {
                 addToHistory(item)
-
                 val savedUri = Uri.fromFile(destination)
 
-                if (type == "pdf") {
-                    openPdf(savedUri, destination.absolutePath, 0)
+                if (normalizedType == "pdf") {
+                    openPdf(savedUri, destination.absolutePath, targetPage)
                 } else {
-                    openArchive(savedUri, destination.absolutePath, 0)
+                    openArchive(savedUri, destination.absolutePath, targetPage)
                 }
             }
 
