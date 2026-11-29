@@ -1011,59 +1011,6 @@ class MainActivity : Activity() {
         }
     }
 
-        private fun openImage(uri: Uri) {
-        enterReaderMode()
-
-        Thread {
-            try {
-                val bitmap = contentResolver
-                    .openInputStream(uri)
-                    ?.use {
-                        BitmapFactory.decodeStream(it)
-                    }
-                    ?: throw Exception("Image could not be decoded")
-
-                runOnUiThread {
-                    showSingleImage(bitmap)
-                }
-
-            } catch (error: Exception) {
-                runOnUiThread {
-                    showMessage(
-                        "Could not open image: ${error.message}"
-                    )
-                }
-            }
-        }.start()
-    }
-
-    private fun showSingleImage(bitmap: Bitmap) {
-        contentArea.removeAllViews()
-
-        val scroll = ScrollView(this)
-
-        val image = ImageView(this).apply {
-            setImageBitmap(bitmap)
-            scaleType = ImageView.ScaleType.FIT_CENTER
-            adjustViewBounds = true
-        }
-
-        scroll.addView(
-            image,
-            ViewGroup.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT
-            )
-        )
-
-        contentArea.addView(
-            scroll,
-            FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.MATCH_PARENT
-            )
-        )
-    }
 
     private fun openArchive(
         uri: Uri,
