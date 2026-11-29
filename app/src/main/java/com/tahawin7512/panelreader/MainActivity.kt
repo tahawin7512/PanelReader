@@ -1,4 +1,3 @@
-
 package com.tahawin7512.panelreader
 
 import android.app.Activity
@@ -12,7 +11,9 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.provider.OpenableColumns
+import android.view.GestureDetector
 import android.view.Gravity
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.widget.Button
@@ -440,7 +441,7 @@ class MainActivity : Activity() {
                     else Color.WHITE,
                     14
                 )
-            }
+                            }
 
             home.addView(
                 emptyText,
@@ -721,7 +722,7 @@ class MainActivity : Activity() {
     }
 
     private fun clearHistory() {
- 
+
         val items = readHistory()
 
         for (item in items) {
@@ -884,7 +885,7 @@ class MainActivity : Activity() {
             putExtra(
                 Intent.EXTRA_MIME_TYPES,
                 arrayOf(
-                    "application/pdf",
+                                        "application/pdf",
                     "image/*",
                     "application/zip",
                     "application/vnd.comicbook+zip",
@@ -1028,12 +1029,81 @@ class MainActivity : Activity() {
                 )
             )
 
+            val pageInfo = TextView(this).apply {
+                text = ""
+                textSize = 14f
+                setTextColor(Color.WHITE)
+                gravity = Gravity.CENTER
+                setPadding(dp(16), dp(9), dp(16), dp(9))
+                background = roundedBackground(
+                    Color.argb(190, 45, 45, 55),
+                    18
+                )
+                visibility = View.GONE
+                alpha = 0f
+            }
+
+            val pageInfoParams = FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
+            ).apply {
+                bottomMargin = dp(24)
+            }
+
+            contentArea.addView(pageInfo, pageInfoParams)
+
+            val hidePageInfo = Runnable {
+                pageInfo.animate()
+                    .alpha(0f)
+                    .setDuration(180)
+                    .withEndAction {
+                        pageInfo.visibility = View.GONE
+                    }
+                    .start()
+            }
+
+            var currentPage = startPage.coerceAtLeast(0)
+            var totalPages = 0
+
+            fun showPageInfo() {
+                pageInfo.text = if (totalPages > 0) {
+                    "Page ${currentPage + 1} of $totalPages"
+                } else {
+                    "Page ${currentPage + 1}"
+                }
+
+                pageInfo.removeCallbacks(hidePageInfo)
+                pageInfo.animate().cancel()
+                pageInfo.visibility = View.VISIBLE
+                pageInfo.alpha = 1f
+                pageInfo.postDelayed(hidePageInfo, 1500L)
+            }
+
+            val tapDetector = GestureDetector(
+                this,
+                object : GestureDetector.SimpleOnGestureListener() {
+                    override fun onSingleTapUp(e: MotionEvent): Boolean {
+                        showPageInfo()
+                        return true
+                    }
+                }
+            )
+
+            pdfView.setOnTouchListener { _, event ->
+                tapDetector.onTouchEvent(event)
+                false
+            }
+
             pdfView.fromUri(uri)
-                .defaultPage(startPage.coerceAtLeast(0))
+                .defaultPage(currentPage)
                 .enableSwipe(true)
                 .pageFling(false)
-                .onPageChange { page, _ ->
+                .onPageChange { page, pageCount ->
+                    currentPage = page
+                    totalPages = pageCount
                     updateHistoryPage(historyPath, page)
+                    showPageInfo()
                 }
                 .load()
 
