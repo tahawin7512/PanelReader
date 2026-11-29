@@ -28,5 +28,4 @@ android {
 
 dependencies {
     implementation("com.github.mhiew:android-pdf-viewer:3.2.0-beta.3")
-    implementation 'androidx.recyclerview:recyclerview:1.3.2'
-}
+    }
