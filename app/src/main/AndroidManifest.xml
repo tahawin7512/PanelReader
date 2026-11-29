@@ -1,4 +1,3 @@
-
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
@@ -36,9 +35,11 @@
                 <data android:mimeType="image/*" />
                 <data android:mimeType="application/zip" />
                 <data android:mimeType="application/vnd.comicbook+zip" />
+                <data android:mimeType="application/vnd.comicbook-rar" />
                 <data android:mimeType="application/octet-stream" />
             </intent-filter>
 
         </activity>
     </application>
+
 </manifest>
