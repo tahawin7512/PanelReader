@@ -802,13 +802,15 @@ class MainActivity : Activity() {
             )
         }
 
+        
         scroll.addView(
             pageContainer,
-            ScrollView.LayoutParams(
+            ViewGroup.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT
             )
         )
+        
 
         contentArea.addView(
             scroll,
