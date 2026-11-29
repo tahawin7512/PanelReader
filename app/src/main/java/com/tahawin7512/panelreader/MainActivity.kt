@@ -726,5 +726,105 @@ class MainActivity : Activity() {
                                 if (extension in imageExtensions) {
                                     val bytes = zip.readBytes()
 
-                                    val bitmap = BitmapFactory
-                                        .decodeByteA
+                                    val bitmap = BitmapFactory.decodeByteArray(
+
+                                        bytes,
+                                        0,
+                                        bytes.size
+                                    )
+
+                                    if (bitmap != null) {
+                                        pages.add(
+                                            Pair(entry.name, bitmap)
+                                        )
+                                    }
+                                }
+                            }
+
+                            zip.closeEntry()
+                        }
+                    }
+                } ?: throw Exception("Could not read archive")
+
+                if (pages.isEmpty()) {
+                    throw Exception("No readable comic pages found")
+                }
+
+                val sortedPages = pages.sortedBy {
+                    it.first.lowercase()
+                }
+
+                runOnUiThread {
+                    showComicPages(sortedPages)
+                }
+
+            } catch (error: Exception) {
+                runOnUiThread {
+                    showMessage(
+                        "Could not open comic: ${error.message}"
+                    )
+                }
+            }
+        }.start()
+    }
+
+    private fun showComicPages(
+        pages: List<Pair<String, Bitmap>>
+    ) {
+        contentArea.removeAllViews()
+
+        val scroll = ScrollView(this).apply {
+            isFillViewport = false
+            setBackgroundColor(Color.BLACK)
+        }
+
+        val pageContainer = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(Color.BLACK)
+        }
+
+        for ((_, bitmap) in pages) {
+            val image = ImageView(this).apply {
+                setImageBitmap(bitmap)
+                scaleType = ImageView.ScaleType.FIT_CENTER
+                adjustViewBounds = true
+                setBackgroundColor(Color.BLACK)
+            }
+
+            pageContainer.addView(
+                image,
+                LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT
+                ).apply {
+                    bottomMargin = dp(2)
+                }
+            )
+        }
+
+        scroll.addView(
+            pageContainer,
+            ScrollView.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            )
+        )
+
+        contentArea.addView(
+            scroll,
+            FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+            )
+        )
+    }
+
+    private fun showMessage(message: String) {
+        showHome()
+        statusText.text = message
+    }
+
+    private fun dp(value: Int): Int {
+        return (value * resources.displayMetrics.density).toInt()
+    }
+}
