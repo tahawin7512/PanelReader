@@ -30,12 +30,6 @@ import java.util.zip.ZipInputStream
 
 class MainActivity : Activity() {
 
-    private data class HistoryItem(
-        val path: String,
-        val name: String,
-        val type: String,
-        val page: Int
-    )
 
     private lateinit var root: LinearLayout
     lateinit var contentArea: FrameLayout
@@ -617,111 +611,6 @@ class MainActivity : Activity() {
     // ------------------------------------------------
     // HISTORY STORAGE
     // ------------------------------------------------
-
-    private fun deleteHistoryItem(item: HistoryItem) {
-        val items = readHistory()
-        val updated = items.filter {
-            it.path != item.path
-        }
-
-        saveHistory(updated)
-
-        try {
-            File(item.path).delete()
-        } catch (_: Exception) {
-        }
-
-        showHomeContent()
-    }
-
-    private fun clearHistory() {
-
-        val items = readHistory()
-
-        for (item in items) {
-            try {
-                File(item.path).delete()
-            } catch (_: Exception) {
-            }
-        }
-
-        historyPreferences.edit()
-            .remove("items")
-            .apply()
-
-        showHomeContent()
-    }
-
-    private fun openHistoryItem(item: HistoryItem) {
-        val file = File(item.path)
-
-        if (!file.exists()) {
-            deleteHistoryItem(item)
-            showMessage("This saved file is no longer available.")
-            return
-        }
-
-        val uri = Uri.fromFile(file)
-
-        when (item.type) {
-            "pdf" -> openPdf(uri, item.path, item.page)
-            "comic" -> openArchive(uri, item.path, item.page)
-        }
-    }
-
-    private fun saveFileToHistory(
-        uri: Uri,
-        name: String,
-        type: String
-    ) {
-        Thread {
-            try {
-                val folder = File(filesDir, "reading_history")
-
-                if (!folder.exists()) {
-                    folder.mkdirs()
-                }
-
-                val extension = if (type == "pdf") "pdf" else "cbz"
-                val destination = File(
-                    folder,
-                    "${UUID.randomUUID()}.$extension"
-                )
-
-                contentResolver.openInputStream(uri)?.use { input ->
-                    FileOutputStream(destination).use { output ->
-                        input.copyTo(output)
-                    }
-                } ?: throw Exception("Could not read the selected file")
-
-                val item = HistoryItem(
-                    path = destination.absolutePath,
-                    name = name,
-                    type = type,
-                    page = 0
-                )
-
-                runOnUiThread {
-                    addToHistory(item)
-
-                    val savedUri = Uri.fromFile(destination)
-
-                    if (type == "pdf") {
-                        openPdf(savedUri, destination.absolutePath, 0)
-                    } else {
-                        openArchive(savedUri, destination.absolutePath, 0)
-                    }
-                }
-
-            } catch (error: Exception) {
-                runOnUiThread {
-                    showMessage(
-                        "Could not save file: ${error.message}"
-                    )
-                }
-            }
-        }.start()
-    }
 
     fun enterReaderMode() {
         readerMode = true
