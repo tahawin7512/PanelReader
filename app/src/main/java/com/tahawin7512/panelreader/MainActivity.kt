@@ -28,6 +28,10 @@ class MainActivity : Activity() {
     private lateinit var root: LinearLayout
     private lateinit var contentArea: FrameLayout
     private lateinit var statusText: TextView
+    private lateinit var header: LinearLayout
+    private lateinit var openButton: Button
+
+    private var readerMode = false
 
     private val darkMode: Boolean
         get() = getSharedPreferences("settings", MODE_PRIVATE)
@@ -47,6 +51,15 @@ class MainActivity : Activity() {
         super.onNewIntent(intent)
         setIntent(intent)
         handleIncomingIntent(intent)
+    }
+
+    @Deprecated("Deprecated by Android")
+    override fun onBackPressed() {
+        if (readerMode) {
+            showHome()
+        } else {
+            super.onBackPressed()
+        }
     }
 
     private fun buildScreen() {
@@ -76,7 +89,7 @@ class MainActivity : Activity() {
             setPadding(dp(14), dp(10), dp(14), dp(10))
         }
 
-        val header = LinearLayout(this).apply {
+        header = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
@@ -109,7 +122,7 @@ class MainActivity : Activity() {
         header.addView(themeButton)
         root.addView(header)
 
-        val openButton = Button(this).apply {
+        openButton = Button(this).apply {
             text = "Open file"
             textSize = 16f
 
@@ -164,6 +177,38 @@ class MainActivity : Activity() {
         )
 
         setContentView(root)
+
+        showMessage("Your comic reader is ready.")
+    }
+
+    private fun enterReaderMode() {
+        readerMode = true
+
+        header.visibility = View.GONE
+        openButton.visibility = View.GONE
+        statusText.visibility = View.GONE
+
+        root.setPadding(0, 0, 0, 0)
+
+        contentArea.setBackgroundColor(Color.BLACK)
+    }
+
+    private fun showHome() {
+        readerMode = false
+
+        header.visibility = View.VISIBLE
+        openButton.visibility = View.VISIBLE
+        statusText.visibility = View.VISIBLE
+
+        root.setPadding(dp(14), dp(10), dp(14), dp(10))
+
+        val background = if (darkMode) {
+            Color.rgb(20, 21, 27)
+        } else {
+            Color.rgb(245, 246, 250)
+        }
+
+        contentArea.setBackgroundColor(background)
 
         showMessage("Your comic reader is ready.")
     }
@@ -303,8 +348,8 @@ class MainActivity : Activity() {
 
     private fun openPdf(uri: Uri) {
         try {
+            enterReaderMode()
             contentArea.removeAllViews()
-            statusText.text = "Opening PDF..."
 
             val pdfView = PDFView(this, null)
 
@@ -321,8 +366,6 @@ class MainActivity : Activity() {
                 .pageFling(false)
                 .load()
 
-            statusText.text = getDisplayName(uri)
-
         } catch (error: Exception) {
             showMessage(
                 "Could not open PDF: ${error.message}"
@@ -331,7 +374,7 @@ class MainActivity : Activity() {
     }
 
     private fun openImage(uri: Uri) {
-        statusText.text = "Loading image..."
+        enterReaderMode()
 
         Thread {
             try {
@@ -344,7 +387,6 @@ class MainActivity : Activity() {
 
                 runOnUiThread {
                     showSingleImage(bitmap)
-                    statusText.text = getDisplayName(uri)
                 }
 
             } catch (error: Exception) {
@@ -386,7 +428,7 @@ class MainActivity : Activity() {
     }
 
     private fun openArchive(uri: Uri) {
-        statusText.text = "Reading comic archive..."
+        enterReaderMode()
 
         Thread {
             try {
@@ -438,9 +480,6 @@ class MainActivity : Activity() {
 
                 runOnUiThread {
                     showComicPages(pages)
-
-                    statusText.text =
-                        "${getDisplayName(uri)} - ${pages.size} pages"
                 }
 
             } catch (error: Exception) {
@@ -496,6 +535,22 @@ class MainActivity : Activity() {
     }
 
     private fun showMessage(message: String) {
+        readerMode = false
+
+        header.visibility = View.VISIBLE
+        openButton.visibility = View.VISIBLE
+        statusText.visibility = View.VISIBLE
+
+        root.setPadding(dp(14), dp(10), dp(14), dp(10))
+
+        val background = if (darkMode) {
+            Color.rgb(20, 21, 27)
+        } else {
+            Color.rgb(245, 246, 250)
+        }
+
+        contentArea.setBackgroundColor(background)
+
         statusText.text = message
         contentArea.removeAllViews()
 
