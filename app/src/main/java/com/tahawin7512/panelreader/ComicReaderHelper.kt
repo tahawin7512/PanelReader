@@ -2,18 +2,16 @@ package com.tahawin7512.panelreader
 
 import android.graphics.BitmapFactory
 import android.net.Uri
-import android.view.LayoutInflater
-import android.view.View
 import android.view.ViewGroup
+import android.widget.FrameLayout
 import android.widget.ImageView
-import androidx.recyclerview.widget.LinearLayoutManager
-import androidx.recyclerview.widget.RecyclerView
+import android.widget.LinearLayout
+import android.widget.ScrollView
 import java.io.File
 import java.io.InputStream
 import java.util.zip.ZipFile
-import java.util.zip.ZipInputStream
 
-// باز کردن آرشیو به صورت فوق‌سریع و آنی
+// باز کردن آرشیو به صورت آنی و بهینه
 fun MainActivity.openArchive(uri: Uri, path: String?, page: Int = 0) {
     enterReaderMode()
     updateHistoryPage(path, page)
@@ -35,14 +33,12 @@ fun MainActivity.openArchive(uri: Uri, path: String?, page: Int = 0) {
                     imageNames.add(entry.name)
                 }
             }
-            // مرتب‌سازی نام صفحات برای ترتیب صحیح نمایش
             imageNames.sort()
-
             zipFile.close()
 
             if (imageNames.isNotEmpty()) {
                 runOnUiThread {
-                    showComicRecyclerView(path, imageNames, page)
+                    showComicPagesOptimized(path, imageNames, page)
                 }
             } else {
                 runOnUiThread {
@@ -58,95 +54,128 @@ fun MainActivity.openArchive(uri: Uri, path: String?, page: Int = 0) {
     }.start()
 }
 
-// نمایش صفحات با استفاده از RecyclerView برای لود تنبل (Lazy Loading)
-fun MainActivity.showComicRecyclerView(path: String, imageNames: List<String>, targetPage: Int) {
+// نمایش بهینه صفحات بدون نیاز به کتابخانه‌های خارجی سنگین
+fun MainActivity.showComicPagesOptimized(path: String, imageNames: List<String>, targetPage: Int) {
     contentArea.removeAllViews()
 
-    val recyclerView = RecyclerView(this).apply {
-        layoutManager = LinearLayoutManager(this@MainActivity)
-        setHasFixedSize(true)
+    val scrollView = ScrollView(this)
+    val container = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        layoutParams = ViewGroup.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT
+        )
     }
 
-    val adapter = ComicAdapter(path, imageNames) { index ->
-        updateHistoryPage(path, index)
+    val imageViews = mutableListOf<ImageView>()
+
+    // ایجاد نمای خالی برای تمام صفحات به صورت آنی
+    for ((index, imageName) in imageNames.withIndex()) {
+        val imageView = ImageView(this).apply {
+            adjustViewBounds = true
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply {
+                bottomMargin = dp(4)
+            }
+            tag = imageName // ذخیره نام فایل برای لود بعدی
+        }
+        imageViews.add(imageView)
+        container.addView(imageView)
     }
 
-    recyclerView.adapter = adapter
-
+    scrollView.addView(container)
     contentArea.addView(
-        recyclerView,
-        ViewGroup.LayoutParams(
+        scrollView,
+        FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT,
             ViewGroup.LayoutParams.MATCH_PARENT
         )
     )
 
-    // پرش مستقیم به صفحه ذخیره‌شده
-    if (targetPage > 0 && targetPage < imageNames.size) {
-        recyclerView.scrollToPosition(targetPage)
+    // بارگذاری تصویر صفحه اول و صفحات اطراف به صورت آنی در پس‌زمینه
+    loadImagesBatch(path, imageNames, imageViews, 0, imageNames.size.coerceAtMost(5))
+
+    // پرش به صفحه ذخیره‌شده
+    if (targetPage > 0 && targetPage < imageViews.size) {
+        scrollView.post {
+            val targetView = imageViews[targetPage]
+            scrollView.smoothScrollTo(0, targetView.top)
+            loadImagesBatch(path, imageNames, imageViews, (targetPage - 2).coerceAtLeast(0), (targetPage + 3).coerceAtMost(imageNames.size))
+        }
+    }
+
+    // رصد اسکرول برای بارگذاری تصاویر هنگام رسیدن به آن‌ها و ذخیره تاریخچه
+    scrollView.viewTreeObserver.addOnScrollChangedListener {
+        val scrollY = scrollView.scrollY
+        for ((index, view) in imageViews.withIndex()) {
+            if (view.top <= scrollY + 1000 && view.bottom >= scrollY - 500) {
+                // لود کردن تصویر در صورت خالی بودن
+                if (view.drawable == null) {
+                    loadSingleImage(path, imageNames[index], view)
+                }
+                if (view.top <= scrollY + 200 && view.bottom > scrollY + 200) {
+                    updateHistoryPage(path, index)
+                }
+            }
+        }
     }
 }
 
-// آداپتور برای بارگذاری تصاویر فقط در زمان نمایش (جلوگیری از کندی و مصرف رم)
-class ComicAdapter(
-    private val zipFilePath: String,
-    private val imageNames: List<String>,
-    private val onPageScrolled: (Int) -> Int
-) : RecyclerView.Adapter<ComicAdapter.ComicViewHolder>() {
-
-    class ComicViewHolder(view: View) : RecyclerView.ViewHolder(view) {
-        val imageView: ImageView = ImageView(view.context).apply {
-            layoutParams = ViewGroup.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT
-            )
-            adjustViewBounds = true
-            scaleType = ImageView.ScaleType.FIT_CENTER
-        }
-    }
-
-    override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): ComicViewHolder {
-        val imageView = ImageView(parent.context).apply {
-            layoutParams = ViewGroup.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT
-            )
-            adjustViewBounds = true
-            scaleType = ImageView.ScaleType.FIT_CENTER
-        }
-        return ComicViewHolder(imageView)
-    }
-
-    override fun onBindViewHolder(holder: ComicViewHolder, position: Int) {
-        // خواندن و دیکد کردن تصویر تنها برای همین آیتم در پس‌زمینه
-        Thread {
-            try {
-                val zipFile = ZipFile(File(zipFilePath))
-                val entry = zipFile.getEntry(imageNames[position])
-                if (entry != null) {
-                    val inputStream: InputStream = zipFile.getInputStream(entry)
-                    val options = BitmapFactory.Options().apply {
-                        inPreferredConfig = android.graphics.Bitmap.Config.RGB_565
-                    }
-                    val bitmap = BitmapFactory.decodeStream(inputStream, null, options)
-                    inputStream.close()
-                    zipFile.close()
-
-                    holder.itemView.post {
-                        if (holder.adapterPosition == position) {
-                            holder.imageView.setImageBitmap(bitmap)
+// تابع بارگذاری دسته‌ای تصاویر برای سرعت بالا
+private fun loadImagesBatch(zipFilePath: String, imageNames: List<String>, imageViews: List<ImageView>, start: Int, end: Int) {
+    Thread {
+        try {
+            val zipFile = ZipFile(File(zipFilePath))
+            val options = BitmapFactory.Options().apply {
+                inPreferredConfig = android.graphics.Bitmap.Config.RGB_565
+            }
+            for (i in start until end) {
+                if (i in imageViews.indices && imageViews[i].drawable == null) {
+                    val entry = zipFile.getEntry(imageNames[i])
+                    if (entry != null) {
+                        val input = zipFile.getInputStream(entry)
+                        val bitmap = BitmapFactory.decodeStream(input, null, options)
+                        input.close()
+                        if (bitmap != null) {
+                            imageViews[i].post {
+                                imageViews[i].setImageBitmap(bitmap)
+                            }
                         }
                     }
                 }
-            } catch (e: Exception) {
-                // مدیریت خطای احتمالی خواندن تصویر
             }
-        }.start()
+            zipFile.close()
+        } catch (e: Exception) {
+        }
+    }.start()
+}
 
-        onPageScrolled(position)
-    }
-
-    override fun getItemCount(): Int = imageNames.size
+// لود کردن تک تصویر هنگام اسکرول
+private fun loadSingleImage(zipFilePath: String, imageName: String, imageView: ImageView) {
+    Thread {
+        try {
+            val zipFile = ZipFile(File(zipFilePath))
+            val entry = zipFile.getEntry(imageName)
+            if (entry != null) {
+                val input = zipFile.getInputStream(entry)
+                val options = BitmapFactory.Options().apply {
+                    inPreferredConfig = android.graphics.Bitmap.Config.RGB_565
+                }
+                val bitmap = BitmapFactory.decodeStream(input, null, options)
+                input.close()
+                zipFile.close()
+                if (bitmap != null) {
+                    imageView.post {
+                        imageView.setImageBitmap(bitmap)
+                    }
+                }
+            }
+        } catch (e: Exception) {
+        }
+    }.start()
 }
 
 private fun isImageFile(fileName: String): Boolean {
