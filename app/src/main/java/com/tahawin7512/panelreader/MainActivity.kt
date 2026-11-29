@@ -1,3 +1,4 @@
+
 package com.tahawin7512.panelreader
 
 import android.app.Activity
@@ -21,9 +22,21 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import com.github.barteksc.pdfviewer.PDFView
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+import java.io.FileOutputStream
+import java.util.UUID
 import java.util.zip.ZipInputStream
 
 class MainActivity : Activity() {
+
+    private data class HistoryItem(
+        val path: String,
+        val name: String,
+        val type: String,
+        val page: Int
+    )
 
     private lateinit var root: LinearLayout
     private lateinit var contentArea: FrameLayout
@@ -61,6 +74,9 @@ class MainActivity : Activity() {
             Color.rgb(112, 117, 137)
         }
 
+    private val historyPreferences
+        get() = getSharedPreferences("reading_history", MODE_PRIVATE)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         buildScreen()
@@ -81,6 +97,10 @@ class MainActivity : Activity() {
             super.onBackPressed()
         }
     }
+
+    // ------------------------------------------------
+    // SCREEN
+    // ------------------------------------------------
 
     private fun buildScreen() {
         root = LinearLayout(this).apply {
@@ -223,8 +243,7 @@ class MainActivity : Activity() {
 
         val home = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(0, dp(12), 0, dp(12))
+            setPadding(0, dp(12), 0, dp(20))
         }
 
         val welcome = TextView(this).apply {
@@ -270,10 +289,6 @@ class MainActivity : Activity() {
             textSize = 76f
             gravity = Gravity.CENTER
             setTextColor(Color.WHITE)
-            typeface = Typeface.create(
-                "sans-serif",
-                Typeface.NORMAL
-            )
         }
 
         illustration.addView(
@@ -367,8 +382,94 @@ class MainActivity : Activity() {
             )
         )
 
-        contentArea.addView(
+        // Reading history section
+        val historyHeader = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+
+        val historyTitle = TextView(this).apply {
+            text = "RECENTLY OPENED"
+            textSize = 12f
+            letterSpacing = 0.10f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(mainTextColor)
+        }
+
+        historyHeader.addView(
+            historyTitle,
+            LinearLayout.LayoutParams(0, dp(40), 1f)
+        )
+
+        val clearButton = TextView(this).apply {
+            text = "CLEAR ALL"
+            textSize = 10f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(purple)
+            gravity = Gravity.CENTER
+            setPadding(dp(8), dp(8), dp(4), dp(8))
+            setOnClickListener {
+                clearHistory()
+            }
+        }
+
+        if (readHistory().isNotEmpty()) {
+            historyHeader.addView(clearButton)
+        }
+
+        home.addView(
+            historyHeader,
+            LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                dp(42)
+            ).apply {
+                topMargin = dp(22)
+            }
+        )
+
+        val historyItems = readHistory()
+
+        if (historyItems.isEmpty()) {
+            val emptyText = TextView(this).apply {
+                text = "Your recently opened books and comics will appear here."
+                textSize = 12f
+                setTextColor(secondaryTextColor)
+                setPadding(dp(14), dp(14), dp(14), dp(14))
+                background = roundedBackground(
+                    if (darkMode) Color.rgb(35, 38, 52)
+                    else Color.WHITE,
+                    14
+                )
+            }
+
+            home.addView(
+                emptyText,
+                LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT
+                )
+            )
+        } else {
+            for (item in historyItems) {
+                addHistoryRow(home, item)
+            }
+        }
+
+        val scroll = ScrollView(this).apply {
+            isFillViewport = true
+            clipToPadding = false
+        }
+
+        scroll.addView(
             home,
+            ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            )
+        )
+
+        contentArea.addView(
+            scroll,
             FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT
@@ -421,6 +522,290 @@ class MainActivity : Activity() {
         params.marginStart = dp(7)
 
         parent.addView(card, params)
+    }
+
+    private fun addHistoryRow(
+        parent: LinearLayout,
+        item: HistoryItem
+    ) {
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            background = roundedBackground(
+                if (darkMode) Color.rgb(35, 38, 52)
+                else Color.WHITE,
+                14
+            )
+            setPadding(dp(12), dp(8), dp(8), dp(8))
+            elevation = dp(1).toFloat()
+            isClickable = true
+            setOnClickListener {
+                openHistoryItem(item)
+            }
+        }
+
+        val icon = TextView(this).apply {
+            text = if (item.type == "pdf") "PDF" else "CBZ"
+            textSize = 12f
+            typeface = Typeface.DEFAULT_BOLD
+            gravity = Gravity.CENTER
+            setTextColor(Color.WHITE)
+            background = roundedBackground(purple, 9)
+        }
+
+        row.addView(
+            icon,
+            LinearLayout.LayoutParams(dp(48), dp(42))
+        )
+
+        val details = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(10), 0, dp(4), 0)
+        }
+
+        val fileName = TextView(this).apply {
+            text = item.name
+            textSize = 13f
+            maxLines = 1
+            ellipsize = android.text.TextUtils.TruncateAt.END
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(mainTextColor)
+        }
+
+        val progress = TextView(this).apply {
+            text = "Page ${item.page + 1}  •  ${item.type.uppercase()}"
+            textSize = 10f
+            setTextColor(secondaryTextColor)
+        }
+
+        details.addView(fileName)
+        details.addView(progress)
+
+        row.addView(
+            details,
+            LinearLayout.LayoutParams(0, dp(48), 1f)
+        )
+
+        val deleteButton = TextView(this).apply {
+            text = "×"
+            textSize = 25f
+            gravity = Gravity.CENTER
+            setTextColor(secondaryTextColor)
+            setPadding(dp(10), 0, dp(10), 0)
+            setOnClickListener {
+                deleteHistoryItem(item)
+            }
+        }
+
+        row.addView(
+            deleteButton,
+            LinearLayout.LayoutParams(dp(40), dp(48))
+        )
+
+        parent.addView(
+            row,
+            LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                dp(64)
+            ).apply {
+                bottomMargin = dp(8)
+            }
+        )
+    }
+
+    // ------------------------------------------------
+    // HISTORY STORAGE
+    // ------------------------------------------------
+
+    private fun readHistory(): MutableList<HistoryItem> {
+        val result = mutableListOf<HistoryItem>()
+
+        try {
+            val json = historyPreferences.getString("items", "[]")
+                ?: "[]"
+
+            val array = JSONArray(json)
+
+            for (i in 0 until array.length()) {
+                val obj = array.optJSONObject(i) ?: continue
+
+                val item = HistoryItem(
+                    path = obj.optString("path"),
+                    name = obj.optString("name"),
+                    type = obj.optString("type"),
+                    page = obj.optInt("page", 0)
+                )
+
+                if (item.path.isNotBlank() &&
+                    item.type in listOf("pdf", "comic") &&
+                    File(item.path).exists()
+                ) {
+                    result.add(item)
+                }
+            }
+        } catch (_: Exception) {
+        }
+
+        return result
+    }
+
+    private fun saveHistory(items: List<HistoryItem>) {
+        val array = JSONArray()
+
+        for (item in items) {
+            val obj = JSONObject()
+            obj.put("path", item.path)
+            obj.put("name", item.name)
+            obj.put("type", item.type)
+            obj.put("page", item.page)
+            array.put(obj)
+        }
+
+        historyPreferences.edit()
+            .putString("items", array.toString())
+            .apply()
+    }
+
+    private fun addToHistory(item: HistoryItem) {
+        val items = readHistory()
+
+        val oldItems = items.filter {
+            it.path != item.path
+        }
+
+        val updated = mutableListOf(item)
+        updated.addAll(oldItems)
+
+        while (updated.size > 10) {
+            val removed = updated.removeAt(updated.lastIndex)
+            try {
+                File(removed.path).delete()
+            } catch (_: Exception) {
+            }
+        }
+
+        saveHistory(updated)
+    }
+
+    private fun updateHistoryPage(
+        path: String?,
+        page: Int
+    ) {
+        if (path == null || page < 0) return
+
+        val items = readHistory()
+        val index = items.indexOfFirst {
+            it.path == path
+        }
+
+        if (index >= 0) {
+            items[index] = items[index].copy(page = page)
+            saveHistory(items)
+        }
+    }
+
+    private fun deleteHistoryItem(item: HistoryItem) {
+        val items = readHistory()
+        val updated = items.filter {
+            it.path != item.path
+        }
+
+        saveHistory(updated)
+
+        try {
+            File(item.path).delete()
+        } catch (_: Exception) {
+        }
+
+        showHomeContent()
+    }
+
+    private fun clearHistory() {
+val items = readHistory()
+
+        for (item in items) {
+            try {
+                File(item.path).delete()
+            } catch (_: Exception) {
+            }
+        }
+
+        historyPreferences.edit()
+            .remove("items")
+            .apply()
+
+        showHomeContent()
+    }
+
+    private fun openHistoryItem(item: HistoryItem) {
+        val file = File(item.path)
+
+        if (!file.exists()) {
+            deleteHistoryItem(item)
+            showMessage("This saved file is no longer available.")
+            return
+        }
+
+        val uri = Uri.fromFile(file)
+
+        when (item.type) {
+            "pdf" -> openPdf(uri, item.path, item.page)
+            "comic" -> openArchive(uri, item.path, item.page)
+        }
+    }
+    
+    private fun saveFileToHistory(
+        uri: Uri,
+        name: String,
+        type: String
+    ) {
+        Thread {
+            try {
+                val folder = File(filesDir, "reading_history")
+
+                if (!folder.exists()) {
+                    folder.mkdirs()
+                }
+
+                val extension = if (type == "pdf") "pdf" else "cbz"
+                val destination = File(
+                    folder,
+                    "${UUID.randomUUID()}.$extension"
+                )
+
+                contentResolver.openInputStream(uri)?.use { input ->
+                    FileOutputStream(destination).use { output ->
+                        input.copyTo(output)
+                    }
+                } ?: throw Exception("Could not read the selected file")
+
+                val item = HistoryItem(
+                    path = destination.absolutePath,
+                    name = name,
+                    type = type,
+                    page = 0
+                )
+
+                runOnUiThread {
+                    addToHistory(item)
+
+                    val savedUri = Uri.fromFile(destination)
+
+                    if (type == "pdf") {
+                        openPdf(savedUri, destination.absolutePath, 0)
+                    } else {
+                        openArchive(savedUri, destination.absolutePath, 0)
+                    }
+                }
+
+            } catch (error: Exception) {
+                runOnUiThread {
+                    showMessage(
+                        "Could not save file: ${error.message}"
+                    )
+                }
+            }
+        }.start()
     }
 
     private fun enterReaderMode() {
@@ -593,7 +978,7 @@ class MainActivity : Activity() {
         when {
             extension == "pdf" ||
                 mime == "application/pdf" -> {
-                openPdf(uri)
+                saveFileToHistory(uri, name, "pdf")
             }
 
             extension in imageExtensions ||
@@ -605,7 +990,7 @@ class MainActivity : Activity() {
                 extension == "zip" ||
                 mime == "application/zip" ||
                 mime == "application/vnd.comicbook+zip" -> {
-                openArchive(uri)
+                saveFileToHistory(uri, name, "comic")
             }
 
             extension == "cbr" ||
@@ -623,7 +1008,11 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun openPdf(uri: Uri) {
+    private fun openPdf(
+        uri: Uri,
+        historyPath: String? = null,
+        startPage: Int = 0
+    ) {
         try {
             enterReaderMode()
             contentArea.removeAllViews()
@@ -639,8 +1028,12 @@ class MainActivity : Activity() {
             )
 
             pdfView.fromUri(uri)
+                .defaultPage(startPage.coerceAtLeast(0))
                 .enableSwipe(true)
                 .pageFling(false)
+                .onPageChange { page, _ ->
+                    updateHistoryPage(historyPath, page)
+                }
                 .load()
 
         } catch (error: Exception) {
@@ -704,7 +1097,11 @@ class MainActivity : Activity() {
         )
     }
 
-    private fun openArchive(uri: Uri) {
+    private fun openArchive(
+        uri: Uri,
+        historyPath: String? = null,
+        startPage: Int = 0
+    ) {
         enterReaderMode()
 
         Thread {
@@ -727,7 +1124,6 @@ class MainActivity : Activity() {
                                     val bytes = zip.readBytes()
 
                                     val bitmap = BitmapFactory.decodeByteArray(
-
                                         bytes,
                                         0,
                                         bytes.size
@@ -755,7 +1151,11 @@ class MainActivity : Activity() {
                 }
 
                 runOnUiThread {
-                    showComicPages(sortedPages)
+                    showComicPages(
+                        sortedPages,
+                        historyPath,
+                        startPage
+                    )
                 }
 
             } catch (error: Exception) {
@@ -769,7 +1169,9 @@ class MainActivity : Activity() {
     }
 
     private fun showComicPages(
-        pages: List<Pair<String, Bitmap>>
+        pages: List<Pair<String, Bitmap>>,
+        historyPath: String? = null,
+        startPage: Int = 0
     ) {
         contentArea.removeAllViews()
 
@@ -802,7 +1204,6 @@ class MainActivity : Activity() {
             )
         }
 
-        
         scroll.addView(
             pageContainer,
             ViewGroup.LayoutParams(
@@ -810,7 +1211,6 @@ class MainActivity : Activity() {
                 ViewGroup.LayoutParams.WRAP_CONTENT
             )
         )
-        
 
         contentArea.addView(
             scroll,
@@ -819,6 +1219,34 @@ class MainActivity : Activity() {
                 ViewGroup.LayoutParams.MATCH_PARENT
             )
         )
+
+        scroll.setOnScrollChangeListener {
+                _, _, scrollY, _, _ ->
+
+            var currentPage = 0
+
+            for (i in 0 until pageContainer.childCount) {
+                val child = pageContainer.getChildAt(i)
+
+                if (child.bottom > scrollY) {
+                    currentPage = i
+                    break
+                }
+
+                currentPage = i
+            }
+
+            updateHistoryPage(historyPath, currentPage)
+        }
+
+        scroll.post {
+            val safePage = startPage.coerceIn(0, pages.lastIndex)
+            val target = pageContainer.getChildAt(safePage)
+
+            if (target != null) {
+                scroll.scrollTo(0, target.top)
+            }
+        }
     }
 
     private fun showMessage(message: String) {
@@ -830,3 +1258,5 @@ class MainActivity : Activity() {
         return (value * resources.displayMetrics.density).toInt()
     }
 }
+
+        
