@@ -1,4 +1,3 @@
-
 package com.tahawin7512.panelreader
 
 import android.app.Activity
