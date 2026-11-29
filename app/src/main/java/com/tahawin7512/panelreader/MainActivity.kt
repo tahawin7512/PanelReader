@@ -2,7 +2,6 @@ package com.tahawin7512.panelreader
 
 import android.app.Activity
 import android.content.Intent
-import android.content.res.ColorStateList
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Color
@@ -135,6 +134,7 @@ class MainActivity : Activity() {
                 else Color.rgb(232, 234, 246),
                 50
             )
+
             setOnClickListener {
                 getSharedPreferences("settings", MODE_PRIVATE)
                     .edit()
@@ -249,8 +249,10 @@ class MainActivity : Activity() {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_HORIZONTAL
             background = gradientBackground(
-                if (darkMode) Color.rgb(69, 54, 151) else Color.rgb(91, 75, 195),
-                if (darkMode) Color.rgb(35, 91, 165) else Color.rgb(57, 119, 219),
+                if (darkMode) Color.rgb(69, 54, 151)
+                else Color.rgb(91, 75, 195),
+                if (darkMode) Color.rgb(35, 91, 165)
+                else Color.rgb(57, 119, 219),
                 26
             )
             setPadding(dp(22), dp(26), dp(22), dp(26))
@@ -394,7 +396,10 @@ class MainActivity : Activity() {
             text = format
             textSize = 16f
             typeface = Typeface.DEFAULT_BOLD
-            setTextColor(if (darkMode) Color.rgb(164, 151, 255) else purple)
+            setTextColor(
+                if (darkMode) Color.rgb(164, 151, 255)
+                else purple
+            )
         }
 
         val descriptionText = TextView(this).apply {
@@ -427,6 +432,7 @@ class MainActivity : Activity() {
 
         root.setPadding(0, 0, 0, 0)
         contentArea.setBackgroundColor(Color.BLACK)
+
         updateSystemBars()
     }
 
@@ -721,5 +727,4 @@ class MainActivity : Activity() {
                                     val bytes = zip.readBytes()
 
                                     val bitmap = BitmapFactory
-                                        .decodeByteArray(
-                                
+                                        .decodeByteA
