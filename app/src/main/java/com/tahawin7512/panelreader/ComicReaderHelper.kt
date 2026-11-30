@@ -17,14 +17,28 @@ fun MainActivity.openArchive(uri: Uri, path: String?, page: Int = 0) {
     enterReaderMode()
     updateHistoryPage(path, page)
 
-    if (path.isNullOrEmpty()) {
-        showMessage("Invalid file path")
-        return
-    }
-
     Thread {
         try {
-            val zipFile = ZipFile(File(path))
+            var file: File? = null
+            if (!path.isNullOrEmpty()) {
+                val f = File(path)
+                if (f.exists()) file = f
+            }
+            if (file == null) {
+                file = File(cacheDir, "temp_comic_${System.currentTimeMillis()}.cbz")
+                contentResolver.openInputStream(uri)?.use { input ->
+                    file.outputStream().use { output ->
+                        input.copyTo(output)
+                    }
+                }
+            }
+
+            if (file == null || !file.exists()) {
+                runOnUiThread { showMessage("Comic file not found") }
+                return@Thread
+            }
+
+            val zipFile = ZipFile(file)
             val entries = zipFile.entries()
             val imageNames = mutableListOf<String>()
 
@@ -39,7 +53,7 @@ fun MainActivity.openArchive(uri: Uri, path: String?, page: Int = 0) {
 
             if (imageNames.isNotEmpty()) {
                 runOnUiThread {
-                    showComicPagesOptimized(path, imageNames, page)
+                    showComicPagesOptimized(file.absolutePath, imageNames, page)
                 }
             } else {
                 runOnUiThread {
@@ -116,23 +130,23 @@ fun MainActivity.showComicPagesOptimized(path: String, imageNames: List<String>,
         }
     }
 
-    loadWindow(targetPage)
+    val safeTarget = if (targetPage in imageNames.indices) targetPage else 0
+    loadWindow(safeTarget)
 
     scrollView.post {
-        val safeTarget = if (targetPage in imageNames.indices) targetPage else 0
         if (safeTarget > 0) {
             loadSingleImageSync(path, imageNames[safeTarget], imageViews[safeTarget])
-            
             scrollView.post {
                 val targetView = imageViews[safeTarget]
                 scrollView.scrollTo(0, targetView.top)
-                
                 scrollView.postDelayed({
                     isReadyToSave = true
                 }, 400)
             }
         } else {
-            isReadyToSave = true
+            scrollView.postDelayed({
+                isReadyToSave = true
+            }, 400)
         }
     }
 
