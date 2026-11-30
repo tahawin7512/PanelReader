@@ -11,7 +11,7 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import java.io.File
 
-// باز کردن و نمایش PDF با قابلیت پرش به آخرین صفحه خوانده‌شده
+// تابع اصلی برای باز کردن و آماده‌سازی فایل PDF با در نظر گرفتن آخرین صفحه خوانده‌شده
 fun MainActivity.openPdf(uri: Uri, path: String?, page: Int = 0) {
     enterReaderMode()
     updateHistoryPage(path, page)
@@ -24,6 +24,11 @@ fun MainActivity.openPdf(uri: Uri, path: String?, page: Int = 0) {
     Thread {
         try {
             val file = File(path)
+            if (!file.exists()) {
+                runOnUiThread { showMessage("PDF file not found") }
+                return@Thread
+            }
+
             val fileDescriptor = ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
             val pdfRenderer = PdfRenderer(fileDescriptor)
             val pageCount = pdfRenderer.pageCount
@@ -48,7 +53,7 @@ fun MainActivity.openPdf(uri: Uri, path: String?, page: Int = 0) {
     }.start()
 }
 
-// رندر بهینه صفحات PDF داخل ScrollView با پشتیبانی از بازگشت به صفحه ذخیره‌شده
+// نمایش بهینه‌شده و روان صفحات PDF در داخل ScrollView همراه با ذخیره خودکار موقعیت
 fun MainActivity.showPdfPagesOptimized(
     pdfRenderer: PdfRenderer,
     fileDescriptor: ParcelFileDescriptor,
@@ -69,7 +74,7 @@ fun MainActivity.showPdfPagesOptimized(
 
     val imageViews = mutableListOf<ImageView>()
 
-    // ایجاد ImageView برای تمام صفحات PDF
+    // ایجاد قاب برای تمام صفحات PDF به صورت ساختاریافته
     for (i in 0 until pageCount) {
         val imageView = ImageView(this).apply {
             adjustViewBounds = true
@@ -96,12 +101,11 @@ fun MainActivity.showPdfPagesOptimized(
 
     var isReadyToSave = false
 
-    // رندر کردن صفحات در پس‌زمینه برای حفظ سرعت
+    // رندر کردن صفحات PDF در ترد پس‌زمینه برای جلوگیری از لگ زدن برنامه
     Thread {
         try {
             for (i in 0 until pageCount) {
                 val page = pdfRenderer.openPage(i)
-                // استفاده از کیفیت مناسب برای جلوگیری از افت سرعت
                 val bitmap = Bitmap.createBitmap(page.width, page.height, Bitmap.Config.ARGB_8888)
                 page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
                 page.close()
@@ -118,7 +122,7 @@ fun MainActivity.showPdfPagesOptimized(
         }
     }.start()
 
-    // پرش مستقیم به صفحه ذخیره‌شده‌ی قبلی
+    // پرش مستقیم و خودکار به آخرین صفحه خوانده‌شده پس از بارگذاری اولیه
     if (targetPage > 0 && targetPage < imageViews.size) {
         scrollView.post {
             val targetView = imageViews[targetPage]
@@ -134,7 +138,7 @@ fun MainActivity.showPdfPagesOptimized(
         }
     }
 
-    // رصد اسکرول برای ذخیره آخرین صفحه دیده شده
+    // رصد موقعیت اسکرول برای ثبت دقیق آخرین صفحه هنگام خروج یا مطالعه
     scrollView.viewTreeObserver.addOnScrollChangedListener {
         if (!isReadyToSave) return@addOnScrollChangedListener
 
