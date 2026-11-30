@@ -11,19 +11,19 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import java.io.File
 
-// تابع استاندارد و یکتا برای باز کردن PDF بدون تداخل امضاها
-fun MainActivity.openPdf(uri: Uri, path: String?, page: Int = 0) {
+// تابع استاندارد openPdf با نام‌گذاری هماهنگ با HistoryManager
+fun MainActivity.openPdf(uri: Uri, historyPath: String?, startPage: Int = 0) {
     enterReaderMode()
-    updateHistoryPage(path, page)
+    updateHistoryPage(historyPath, startPage)
 
-    if (path.isNullOrEmpty()) {
+    if (historyPath.isNullOrEmpty()) {
         showMessage("Invalid file path")
         return
     }
 
     Thread {
         try {
-            val file = File(path)
+            val file = File(historyPath)
             if (!file.exists()) {
                 runOnUiThread { showMessage("PDF file not found") }
                 return@Thread
@@ -35,7 +35,7 @@ fun MainActivity.openPdf(uri: Uri, path: String?, page: Int = 0) {
 
             if (pageCount > 0) {
                 runOnUiThread {
-                    showPdfPagesOptimized(pdfRenderer, fileDescriptor, path, pageCount, page)
+                    showPdfPagesOptimized(pdfRenderer, fileDescriptor, historyPath, pageCount, startPage)
                 }
             } else {
                 pdfRenderer.close()
