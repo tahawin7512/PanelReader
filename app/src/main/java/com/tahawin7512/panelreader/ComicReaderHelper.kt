@@ -3,6 +3,7 @@ package com.tahawin7512.panelreader
 import android.graphics.BitmapFactory
 import android.graphics.Color
 import android.net.Uri
+import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
 import android.widget.ImageView
@@ -12,7 +13,7 @@ import java.io.File
 import java.util.zip.ZipFile
 import java.util.concurrent.Executors
 
-// باز کردن آرشیو کمیک همراه با حفظ دقیق صفحه ذخیره‌شده
+// باز کردن آرشیو کمیک با رفع پرش به صفحه اول
 fun MainActivity.openArchive(uri: Uri, path: String?, page: Int = 0) {
     enterReaderMode()
     updateHistoryPage(path, page)
@@ -59,8 +60,9 @@ fun MainActivity.showComicPagesOptimized(path: String, imageNames: List<String>,
     contentArea.removeAllViews()
 
     val scrollView = ScrollView(this).apply {
-        // تنظیم رنگ پس‌زمینه برای جلوگیری از ظاهر نامناسب یا تداخل با دارک‌مود
         setBackgroundColor(Color.parseColor("#121212"))
+        // مخفی کردن موقت اسکرول‌ویو در ابتدا تا پرش صفحه دیده نشود
+        visibility = View.INVISIBLE
     }
     
     val container = LinearLayout(this).apply {
@@ -114,25 +116,29 @@ fun MainActivity.showComicPagesOptimized(path: String, imageNames: List<String>,
         }
     }
 
+    // بارگذاری اولیه اطراف صفحه هدف
     loadWindow(targetPage)
 
-    // پرش دقیق و مطمئن به صفحه ذخیره‌شده
+    // پرش مستقیم به صفحه ذخیره‌شده پیش از نمایش دادن صفحه به کاربر
     scrollView.post {
-        if (targetPage > 0 && targetPage < imageViews.size) {
-            loadSingleImageSync(path, imageNames[targetPage], imageViews[targetPage])
+        val safeTarget = if (targetPage in imageNames.indices) targetPage else 0
+        if (safeTarget > 0) {
+            loadSingleImageSync(path, imageNames[safeTarget], imageViews[safeTarget])
             
             scrollView.post {
-                val targetView = imageViews[targetPage]
+                val targetView = imageViews[safeTarget]
                 scrollView.scrollTo(0, targetView.top)
+                
+                // حالا که صفحه تنظیم شد، اسکرول‌ویو را نمایان می‌کنیم تا پرش دیده نشود
+                scrollView.visibility = View.VISIBLE
                 
                 scrollView.postDelayed({
                     isReadyToSave = true
-                }, 500)
+                }, 400)
             }
         } else {
-            scrollView.post {
-                isReadyToSave = true
-            }
+            scrollView.visibility = View.VISIBLE
+            isReadyToSave = true
         }
     }
 
