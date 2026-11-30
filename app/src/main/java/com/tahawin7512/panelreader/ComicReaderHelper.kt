@@ -1,66 +1,60 @@
 package com.tahawin7512.panelreader
 
-import android.graphics.Bitmap
-import android.graphics.pdf.PdfRenderer
+import android.graphics.BitmapFactory
 import android.net.Uri
-import android.os.ParcelFileDescriptor
 import android.view.ViewGroup
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import java.io.File
+import java.util.zip.ZipFile
+import java.util.concurrent.Executors
 
-// تابع استاندارد openPdf با نام‌گذاری هماهنگ با HistoryManager
-fun MainActivity.openPdf(uri: Uri, historyPath: String?, startPage: Int = 0) {
+// باز کردن آرشیو کمیک
+fun MainActivity.openArchive(uri: Uri, path: String?, page: Int = 0) {
     enterReaderMode()
-    updateHistoryPage(historyPath, startPage)
+    updateHistoryPage(path, page)
 
-    if (historyPath.isNullOrEmpty()) {
+    if (path.isNullOrEmpty()) {
         showMessage("Invalid file path")
         return
     }
 
     Thread {
         try {
-            val file = File(historyPath)
-            if (!file.exists()) {
-                runOnUiThread { showMessage("PDF file not found") }
-                return@Thread
+            val zipFile = ZipFile(File(path))
+            val entries = zipFile.entries()
+            val imageNames = mutableListOf<String>()
+
+            while (entries.hasMoreElements()) {
+                val entry = entries.nextElement()
+                if (!entry.isDirectory && isImageFile(entry.name)) {
+                    imageNames.add(entry.name)
+                }
             }
+            imageNames.sort()
+            zipFile.close()
 
-            val fileDescriptor = ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
-            val pdfRenderer = PdfRenderer(fileDescriptor)
-            val pageCount = pdfRenderer.pageCount
-
-            if (pageCount > 0) {
+            if (imageNames.isNotEmpty()) {
                 runOnUiThread {
-                    showPdfPagesOptimized(pdfRenderer, fileDescriptor, historyPath, pageCount, startPage)
+                    showComicPagesOptimized(path, imageNames, page)
                 }
             } else {
-                pdfRenderer.close()
-                fileDescriptor.close()
                 runOnUiThread {
-                    showMessage("PDF file is empty")
+                    showMessage("No images found in archive")
                 }
             }
 
         } catch (error: Exception) {
             runOnUiThread {
-                showMessage("Could not open PDF: ${error.message}")
+                showMessage("Could not open archive: ${error.message}")
             }
         }
     }.start()
 }
 
-// نمایش بهینه صفحات PDF در داخل ScrollView همراه با بازگشت به صفحه ذخیره‌شده
-fun MainActivity.showPdfPagesOptimized(
-    pdfRenderer: PdfRenderer,
-    fileDescriptor: ParcelFileDescriptor,
-    path: String,
-    pageCount: Int,
-    targetPage: Int
-) {
+fun MainActivity.showComicPagesOptimized(path: String, imageNames: List<String>, targetPage: Int) {
     contentArea.removeAllViews()
 
     val scrollView = ScrollView(this)
@@ -74,7 +68,7 @@ fun MainActivity.showPdfPagesOptimized(
 
     val imageViews = mutableListOf<ImageView>()
 
-    for (i in 0 until pageCount) {
+    for ((index, imageName) in imageNames.withIndex()) {
         val imageView = ImageView(this).apply {
             adjustViewBounds = true
             scaleType = ImageView.ScaleType.FIT_CENTER
@@ -82,8 +76,9 @@ fun MainActivity.showPdfPagesOptimized(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
             ).apply {
-                bottomMargin = dp(8)
+                bottomMargin = dp(4)
             }
+            tag = imageName
         }
         imageViews.add(imageView)
         container.addView(imageView)
@@ -99,37 +94,31 @@ fun MainActivity.showPdfPagesOptimized(
     )
 
     var isReadyToSave = false
+    var lastLoadedCenter = -1
+    val loadExecutor = Executors.newSingleThreadExecutor()
 
-    // رندر صفحات PDF در ترد پس‌زمینه
-    Thread {
-        try {
-            for (i in 0 until pageCount) {
-                val page = pdfRenderer.openPage(i)
-                val bitmap = Bitmap.createBitmap(page.width, page.height, Bitmap.Config.ARGB_8888)
-                page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
-                page.close()
-
-                if (i in imageViews.indices) {
-                    imageViews[i].post {
-                        imageViews[i].setImageBitmap(bitmap)
-                    }
-                }
+    val loadWindow = { centerIndex: Int ->
+        val start = (centerIndex - 10).coerceAtLeast(0)
+        val end = (centerIndex + 15).coerceAtMost(imageNames.size)
+        
+        if (centerIndex != lastLoadedCenter) {
+            lastLoadedCenter = centerIndex
+            loadExecutor.submit {
+                loadImagesBatch(path, imageNames, imageViews, start, end)
             }
-            pdfRenderer.close()
-            fileDescriptor.close()
-        } catch (e: Exception) {
         }
-    }.start()
+    }
 
-    // پرش به صفحه ذخیره‌شده
+    loadWindow(targetPage)
+
     if (targetPage > 0 && targetPage < imageViews.size) {
         scrollView.post {
             val targetView = imageViews[targetPage]
             scrollView.scrollTo(0, targetView.top)
-
+            
             scrollView.postDelayed({
                 isReadyToSave = true
-            }, 500)
+            }, 400)
         }
     } else {
         scrollView.post {
@@ -137,16 +126,68 @@ fun MainActivity.showPdfPagesOptimized(
         }
     }
 
-    // رصد موقعیت اسکرول برای ذخیره آخرین صفحه
     scrollView.viewTreeObserver.addOnScrollChangedListener {
-        if (!isReadyToSave) return@addOnScrollChangedListener
+        if (imageViews.isEmpty()) return@addOnScrollChangedListener
 
         val scrollY = scrollView.scrollY
-        for ((index, view) in imageViews.withIndex()) {
-            if (view.top <= scrollY + 300 && view.bottom >= scrollY - 100) {
-                updateHistoryPage(path, index)
-                break
+        val totalHeight = container.height - scrollView.height
+        
+        val progress = if (totalHeight > 0) (scrollY.toFloat() / totalHeight).coerceIn(0f, 1f) else 0f
+        val estimatedIndex = (progress * (imageNames.size - 1)).toInt().coerceIn(0, imageNames.size - 1)
+
+        loadWindow(estimatedIndex)
+
+        if (isReadyToSave) {
+            for ((index, view) in imageViews.withIndex()) {
+                if (view.top <= scrollY + 400 && view.bottom >= scrollY - 200) {
+                    updateHistoryPage(path, index)
+                    break
+                }
             }
         }
     }
+}
+
+private fun loadImagesBatch(zipFilePath: String, imageNames: List<String>, imageViews: List<ImageView>, start: Int, end: Int) {
+    try {
+        val zipFile = ZipFile(File(zipFilePath))
+        val options = BitmapFactory.Options().apply {
+            inPreferredConfig = android.graphics.Bitmap.Config.RGB_565
+        }
+        
+        for (i in start until end) {
+            if (i in imageViews.indices) {
+                val imageView = imageViews[i]
+                var needsLoad = false
+                
+                imageView.post {
+                    needsLoad = (imageView.drawable == null)
+                }
+                
+                Thread.sleep(2)
+
+                if (needsLoad) {
+                    val entry = zipFile.getEntry(imageNames[i])
+                    if (entry != null) {
+                        val input = zipFile.getInputStream(entry)
+                        val bitmap = BitmapFactory.decodeStream(input, null, options)
+                        input.close()
+                        if (bitmap != null) {
+                            imageView.post {
+                                imageView.setImageBitmap(bitmap)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        zipFile.close()
+    } catch (e: Exception) {
+    }
+}
+
+private fun isImageFile(fileName: String): Boolean {
+    val name = fileName.lowercase()
+    return name.endsWith(".jpg") || name.endsWith(".jpeg") ||
+           name.endsWith(".png") || name.endsWith(".webp")
 }
