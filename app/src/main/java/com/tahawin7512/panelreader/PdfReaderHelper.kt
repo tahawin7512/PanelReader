@@ -11,19 +11,19 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import java.io.File
 
-// تابع استاندارد openPdf بدون تداخل امضا
-fun MainActivity.openPdf(uri: Uri, path: String?, page: Int = 0) {
+// تابع استاندارد openPdf برای فایل‌های PDF
+fun MainActivity.openPdf(uri: Uri, historyPath: String?, startPage: Int = 0) {
     enterReaderMode()
-    updateHistoryPage(path, page)
+    updateHistoryPage(historyPath, startPage)
 
-    if (path.isNullOrEmpty()) {
+    if (historyPath.isNullOrEmpty()) {
         showMessage("Invalid file path")
         return
     }
 
     Thread {
         try {
-            val file = File(path)
+            val file = File(historyPath)
             if (!file.exists()) {
                 runOnUiThread { showMessage("PDF file not found") }
                 return@Thread
@@ -35,7 +35,7 @@ fun MainActivity.openPdf(uri: Uri, path: String?, page: Int = 0) {
 
             if (pageCount > 0) {
                 runOnUiThread {
-                    showPdfPagesOptimized(pdfRenderer, fileDescriptor, path, pageCount, page)
+                    showPdfPagesOptimized(pdfRenderer, fileDescriptor, historyPath, pageCount, startPage)
                 }
             } else {
                 pdfRenderer.close()
@@ -53,6 +53,7 @@ fun MainActivity.openPdf(uri: Uri, path: String?, page: Int = 0) {
     }.start()
 }
 
+// نمایش بهینه صفحات PDF همراه با پرش دقیق به آخرین صفحه خوانده‌شده پس از لود شدن
 fun MainActivity.showPdfPagesOptimized(
     pdfRenderer: PdfRenderer,
     fileDescriptor: ParcelFileDescriptor,
@@ -99,6 +100,7 @@ fun MainActivity.showPdfPagesOptimized(
 
     var isReadyToSave = false
 
+    // رندر صفحات PDF در ترد پس‌زمینه و اسکرول به صفحه هدف به محض آماده شدن آن
     Thread {
         try {
             for (i in 0 until pageCount) {
@@ -110,30 +112,34 @@ fun MainActivity.showPdfPagesOptimized(
                 if (i in imageViews.indices) {
                     imageViews[i].post {
                         imageViews[i].setImageBitmap(bitmap)
+                        
+                        // اگر این همان صفحه ذخیره‌شده است، پس از اعمال تصویر و مشخص شدن ارتفاع، به آن اسکرول کن
+                        if (i == targetPage && targetPage > 0) {
+                            scrollView.post {
+                                scrollView.scrollTo(0, imageViews[targetPage].top)
+                                scrollView.postDelayed({
+                                    isReadyToSave = true
+                                }, 400)
+                            }
+                        }
                     }
                 }
             }
+
+            // اگر صفحه هدف صفر بود یا فایل تمام شد
+            if (targetPage <= 0) {
+                scrollView.post {
+                    isReadyToSave = true
+                }
+            }
+
             pdfRenderer.close()
             fileDescriptor.close()
         } catch (e: Exception) {
         }
     }.start()
 
-    if (targetPage > 0 && targetPage < imageViews.size) {
-        scrollView.post {
-            val targetView = imageViews[targetPage]
-            scrollView.scrollTo(0, targetView.top)
-
-            scrollView.postDelayed({
-                isReadyToSave = true
-            }, 500)
-        }
-    } else {
-        scrollView.post {
-            isReadyToSave = true
-        }
-    }
-
+    // رصد موقعیت اسکرول برای ذخیره آخرین صفحه هنگام مطالعه
     scrollView.viewTreeObserver.addOnScrollChangedListener {
         if (!isReadyToSave) return@addOnScrollChangedListener
 
