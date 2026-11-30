@@ -23,7 +23,7 @@ import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
 
-private data class ComicPageInfo(
+data class ComicPageInfo(
     val name: String,
     val width: Int,
     val height: Int
