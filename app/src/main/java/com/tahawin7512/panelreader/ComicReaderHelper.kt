@@ -1,6 +1,7 @@
 package com.tahawin7512.panelreader
 
 import android.graphics.BitmapFactory
+import android.graphics.Color
 import android.net.Uri
 import android.view.ViewGroup
 import android.widget.FrameLayout
@@ -11,7 +12,7 @@ import java.io.File
 import java.util.zip.ZipFile
 import java.util.concurrent.Executors
 
-// باز کردن آرشیو کمیک
+// باز کردن آرشیو کمیک همراه با حفظ دقیق صفحه ذخیره‌شده
 fun MainActivity.openArchive(uri: Uri, path: String?, page: Int = 0) {
     enterReaderMode()
     updateHistoryPage(path, page)
@@ -57,7 +58,11 @@ fun MainActivity.openArchive(uri: Uri, path: String?, page: Int = 0) {
 fun MainActivity.showComicPagesOptimized(path: String, imageNames: List<String>, targetPage: Int) {
     contentArea.removeAllViews()
 
-    val scrollView = ScrollView(this)
+    val scrollView = ScrollView(this).apply {
+        // تنظیم رنگ پس‌زمینه برای جلوگیری از ظاهر نامناسب یا تداخل با دارک‌مود
+        setBackgroundColor(Color.parseColor("#121212"))
+    }
+    
     val container = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
         layoutParams = ViewGroup.LayoutParams(
@@ -111,23 +116,29 @@ fun MainActivity.showComicPagesOptimized(path: String, imageNames: List<String>,
 
     loadWindow(targetPage)
 
-    if (targetPage > 0 && targetPage < imageViews.size) {
-        scrollView.post {
-            val targetView = imageViews[targetPage]
-            scrollView.scrollTo(0, targetView.top)
+    // پرش دقیق و مطمئن به صفحه ذخیره‌شده
+    scrollView.post {
+        if (targetPage > 0 && targetPage < imageViews.size) {
+            loadSingleImageSync(path, imageNames[targetPage], imageViews[targetPage])
             
-            scrollView.postDelayed({
+            scrollView.post {
+                val targetView = imageViews[targetPage]
+                scrollView.scrollTo(0, targetView.top)
+                
+                scrollView.postDelayed({
+                    isReadyToSave = true
+                }, 500)
+            }
+        } else {
+            scrollView.post {
                 isReadyToSave = true
-            }, 400)
-        }
-    } else {
-        scrollView.post {
-            isReadyToSave = true
+            }
         }
     }
 
+    // رصد هوشمند موقعیت اسکرول
     scrollView.viewTreeObserver.addOnScrollChangedListener {
-        if (imageViews.isEmpty()) return@addOnScrollChangedListener
+        if (!isReadyToSave || imageViews.isEmpty()) return@addOnScrollChangedListener
 
         val scrollY = scrollView.scrollY
         val totalHeight = container.height - scrollView.height
@@ -137,12 +148,10 @@ fun MainActivity.showComicPagesOptimized(path: String, imageNames: List<String>,
 
         loadWindow(estimatedIndex)
 
-        if (isReadyToSave) {
-            for ((index, view) in imageViews.withIndex()) {
-                if (view.top <= scrollY + 400 && view.bottom >= scrollY - 200) {
-                    updateHistoryPage(path, index)
-                    break
-                }
+        for ((index, view) in imageViews.withIndex()) {
+            if (view.top <= scrollY + 400 && view.bottom >= scrollY - 200) {
+                updateHistoryPage(path, index)
+                break
             }
         }
     }
@@ -182,6 +191,28 @@ private fun loadImagesBatch(zipFilePath: String, imageNames: List<String>, image
             }
         }
         zipFile.close()
+    } catch (e: Exception) {
+    }
+}
+
+private fun loadSingleImageSync(zipFilePath: String, imageName: String, imageView: ImageView) {
+    try {
+        val zipFile = ZipFile(File(zipFilePath))
+        val entry = zipFile.getEntry(imageName)
+        if (entry != null) {
+            val input = zipFile.getInputStream(entry)
+            val options = BitmapFactory.Options().apply {
+                inPreferredConfig = android.graphics.Bitmap.Config.RGB_565
+            }
+            val bitmap = BitmapFactory.decodeStream(input, null, options)
+            input.close()
+            zipFile.close()
+            if (bitmap != null) {
+                imageView.post {
+                    imageView.setImageBitmap(bitmap)
+                }
+            }
+        }
     } catch (e: Exception) {
     }
 }
