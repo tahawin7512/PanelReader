@@ -3,7 +3,6 @@ package com.tahawin7512.panelreader
 import android.graphics.BitmapFactory
 import android.graphics.Color
 import android.net.Uri
-import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
 import android.widget.ImageView
@@ -13,7 +12,6 @@ import java.io.File
 import java.util.zip.ZipFile
 import java.util.concurrent.Executors
 
-// باز کردن آرشیو کمیک با رفع پرش به صفحه اول
 fun MainActivity.openArchive(uri: Uri, path: String?, page: Int = 0) {
     enterReaderMode()
     updateHistoryPage(path, page)
@@ -61,8 +59,6 @@ fun MainActivity.showComicPagesOptimized(path: String, imageNames: List<String>,
 
     val scrollView = ScrollView(this).apply {
         setBackgroundColor(Color.parseColor("#121212"))
-        // مخفی کردن موقت اسکرول‌ویو در ابتدا تا پرش صفحه دیده نشود
-        visibility = View.INVISIBLE
     }
     
     val container = LinearLayout(this).apply {
@@ -73,6 +69,9 @@ fun MainActivity.showComicPagesOptimized(path: String, imageNames: List<String>,
         )
     }
 
+    val screenWidth = resources.displayMetrics.widthPixels
+    val defaultPageHeight = (screenWidth * 1.45).toInt() // ارتفاع پیش‌فرض برای جلوگیری از خطای محاسبه موقعیت
+
     val imageViews = mutableListOf<ImageView>()
 
     for ((index, imageName) in imageNames.withIndex()) {
@@ -81,7 +80,7 @@ fun MainActivity.showComicPagesOptimized(path: String, imageNames: List<String>,
             scaleType = ImageView.ScaleType.FIT_CENTER
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
+                defaultPageHeight
             ).apply {
                 bottomMargin = dp(4)
             }
@@ -116,10 +115,9 @@ fun MainActivity.showComicPagesOptimized(path: String, imageNames: List<String>,
         }
     }
 
-    // بارگذاری اولیه اطراف صفحه هدف
     loadWindow(targetPage)
 
-    // پرش مستقیم به صفحه ذخیره‌شده پیش از نمایش دادن صفحه به کاربر
+    // پرش مستقیم به صفحه هدف با استفاده از ارتفاع پیش‌فرض دقیق
     scrollView.post {
         val safeTarget = if (targetPage in imageNames.indices) targetPage else 0
         if (safeTarget > 0) {
@@ -129,20 +127,15 @@ fun MainActivity.showComicPagesOptimized(path: String, imageNames: List<String>,
                 val targetView = imageViews[safeTarget]
                 scrollView.scrollTo(0, targetView.top)
                 
-                // حالا که صفحه تنظیم شد، اسکرول‌ویو را نمایان می‌کنیم تا پرش دیده نشود
-                scrollView.visibility = View.VISIBLE
-                
                 scrollView.postDelayed({
                     isReadyToSave = true
                 }, 400)
             }
         } else {
-            scrollView.visibility = View.VISIBLE
             isReadyToSave = true
         }
     }
 
-    // رصد هوشمند موقعیت اسکرول
     scrollView.viewTreeObserver.addOnScrollChangedListener {
         if (!isReadyToSave || imageViews.isEmpty()) return@addOnScrollChangedListener
 
@@ -190,6 +183,12 @@ private fun loadImagesBatch(zipFilePath: String, imageNames: List<String>, image
                         if (bitmap != null) {
                             imageView.post {
                                 imageView.setImageBitmap(bitmap)
+                                imageView.layoutParams = LinearLayout.LayoutParams(
+                                    LinearLayout.LayoutParams.MATCH_PARENT,
+                                    LinearLayout.LayoutParams.WRAP_CONTENT
+                                ).apply {
+                                    bottomMargin = dp(4)
+                                }
                             }
                         }
                     }
@@ -216,6 +215,12 @@ private fun loadSingleImageSync(zipFilePath: String, imageName: String, imageVie
             if (bitmap != null) {
                 imageView.post {
                     imageView.setImageBitmap(bitmap)
+                    imageView.layoutParams = LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.MATCH_PARENT,
+                        LinearLayout.LayoutParams.WRAP_CONTENT
+                    ).apply {
+                        bottomMargin = dp(4)
+                    }
                 }
             }
         }
