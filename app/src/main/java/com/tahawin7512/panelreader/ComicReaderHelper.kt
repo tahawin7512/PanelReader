@@ -11,7 +11,7 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import java.io.File
 
-// تابع اصلی برای باز کردن و آماده‌سازی فایل PDF با در نظر گرفتن آخرین صفحه خوانده‌شده
+// تابع استاندارد و یکتا برای باز کردن PDF بدون تداخل امضاها
 fun MainActivity.openPdf(uri: Uri, path: String?, page: Int = 0) {
     enterReaderMode()
     updateHistoryPage(path, page)
@@ -53,7 +53,7 @@ fun MainActivity.openPdf(uri: Uri, path: String?, page: Int = 0) {
     }.start()
 }
 
-// نمایش بهینه‌شده و روان صفحات PDF در داخل ScrollView همراه با ذخیره خودکار موقعیت
+// نمایش بهینه صفحات PDF در داخل ScrollView همراه با بازگشت به صفحه ذخیره‌شده
 fun MainActivity.showPdfPagesOptimized(
     pdfRenderer: PdfRenderer,
     fileDescriptor: ParcelFileDescriptor,
@@ -74,7 +74,6 @@ fun MainActivity.showPdfPagesOptimized(
 
     val imageViews = mutableListOf<ImageView>()
 
-    // ایجاد قاب برای تمام صفحات PDF به صورت ساختاریافته
     for (i in 0 until pageCount) {
         val imageView = ImageView(this).apply {
             adjustViewBounds = true
@@ -101,7 +100,7 @@ fun MainActivity.showPdfPagesOptimized(
 
     var isReadyToSave = false
 
-    // رندر کردن صفحات PDF در ترد پس‌زمینه برای جلوگیری از لگ زدن برنامه
+    // رندر صفحات PDF در ترد پس‌زمینه
     Thread {
         try {
             for (i in 0 until pageCount) {
@@ -122,7 +121,7 @@ fun MainActivity.showPdfPagesOptimized(
         }
     }.start()
 
-    // پرش مستقیم و خودکار به آخرین صفحه خوانده‌شده پس از بارگذاری اولیه
+    // پرش به صفحه ذخیره‌شده
     if (targetPage > 0 && targetPage < imageViews.size) {
         scrollView.post {
             val targetView = imageViews[targetPage]
@@ -138,7 +137,7 @@ fun MainActivity.showPdfPagesOptimized(
         }
     }
 
-    // رصد موقعیت اسکرول برای ثبت دقیق آخرین صفحه هنگام خروج یا مطالعه
+    // رصد موقعیت اسکرول برای ذخیره آخرین صفحه
     scrollView.viewTreeObserver.addOnScrollChangedListener {
         if (!isReadyToSave) return@addOnScrollChangedListener
 
