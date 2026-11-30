@@ -11,6 +11,7 @@ import android.util.LruCache
 import android.view.MotionEvent
 import android.view.ScaleGestureDetector
 import android.view.View
+import android.view.ViewConfiguration
 import android.view.ViewGroup
 import android.view.animation.DecelerateInterpolator
 import android.widget.FrameLayout
@@ -44,322 +45,26 @@ private class ZoomComicImageView @JvmOverloads constructor(
 
     private var lastX = 0f
     private var lastY = 0f
+
+    private var downX = 0f
+    private var downY = 0f
+
     private var isDragging = false
     private var isPinching = false
-
-    private var zoomAnimator: ValueAnimator? = null
-
-    private val scaleDetector = ScaleGestureDetector(
-        context,
-        object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
-
-            override fun onScaleBegin(
-                detector: ScaleGestureDetector
-            ): Boolean {
-                zoomAnimator?.cancel()
-                parent?.requestDisallowInterceptTouchEvent(true)
-                isPinching = true
-                return true
-            }
-
-            override fun onScale(
-                detector: ScaleGestureDetector
-            ): Boolean {
-
-                val newScale = (currentScale * detector.scaleFactor)
-                    .coerceIn(minScale, maxScale)
-
-                val allowedFactor = newScale / currentScale
-
-                if (abs(allowedFactor - 1f) > 0.0001f) {
-
-                    imageMatrixValue.postScale(
-                        allowedFactor,
-                        allowedFactor,
-                        detector.focusX,
-                        detector.focusY
-                    )
-
-                    currentScale = newScale
-
-                    clampImagePosition()
-                    imageMatrix = imageMatrixValue
-                }
-
-                return true
-            }
-
-            override fun onScaleEnd(
-                detector: ScaleGestureDetector
-            ) {
-                isPinching = false
-
-                if (currentScale <= 1.01f) {
-                    resetToFit()
-                }
-            }
-        }
-    )
-
-    private val gestureDetector = GestureDetector(
-        context,
-        object : GestureDetector.SimpleOnGestureListener() {
-
-            override fun onDown(e: MotionEvent): Boolean {
-                return true
-            }
-
-            override fun onDoubleTap(e: MotionEvent): Boolean {
-
-                val targetScale = if (currentScale > 1.05f) {
-                    1f
-                } else {
-                    doubleTapScale
-                }
-
-                animateZoomTo(
-                    targetScale,
-                    e.x,
-                    e.y
-                )
-
-                return true
-            }
-        }
-    )
-
-    init {
-        scaleType = ScaleType.MATRIX
-        setBackgroundColor(Color.BLACK)
-        isClickable = true
-        isFocusable = true
-    }
-
-    fun setComicBitmap(bitmap: Bitmap?) {
-
-        zoomAnimator?.cancel()
-
-        bitmapReference = bitmap
-        setImageBitmap(bitmap)
-
-        currentScale = 1f
-        imageMatrixValue.reset()
-        imageMatrix = imageMatrixValue
-
-        if (bitmap != null) {
-            post {
-                fitImageToView(bitmap)
-            }
-        }
-    }
-
-    private fun fitImageToView(bitmap: Bitmap) {
-
-        if (width <= 0 || height <= 0) return
-
-        val scaleX = width.toFloat() / bitmap.width
-        val scaleY = height.toFloat() / bitmap.height
-
-        val fitScale = min(scaleX, scaleY)
-
-        val displayedWidth = bitmap.width * fitScale
-        val displayedHeight = bitmap.height * fitScale
-
-        val translateX = (width - displayedWidth) / 2f
-        val translateY = (height - displayedHeight) / 2f
-
-        imageMatrixValue.reset()
-
-        imageMatrixValue.setScale(
-            fitScale,
-            fitScale
-        )
-
-        imageMatrixValue.postTranslate(
-            translateX,
-            translateY
-        )
-
-        currentScale = 1f
-        imageMatrix = imageMatrixValue
-    }
-
-    private fun resetToFit() {
-
-        val bitmap = bitmapReference ?: return
-
-        zoomAnimator?.cancel()
-
-        currentScale = 1f
-        fitImageToView(bitmap)
-    }
-
-    private fun animateZoomTo(
-        targetScale: Float,
-        focusX: Float,
-        focusY: Float
-    ) {
-
-        zoomAnimator?.cancel()
-
-        val safeTarget = targetScale.coerceIn(
-            minScale,
-            maxScale
-        )
-
-        val startScale = currentScale
-
-        if (abs(startScale - safeTarget) < 0.01f) {
-            return
-        }
-
-        zoomAnimator = ValueAnimator.ofFloat(
-            startScale,
-            safeTarget
-        ).apply {
-
-            duration = 200
-            interpolator = DecelerateInterpolator()
-
-            addUpdateListener { animator ->
-
-                val newScale = animator.animatedValue as Float
-
-                if (currentScale > 0f) {
-
-                    val factor = newScale / currentScale
-
-                    imageMatrixValue.postScale(
-                        factor,
-                        factor,
-                        focusX,
-                        focusY
-                    )
-
-                    currentScale = newScale
-
-                    clampImagePosition()
-                    imageMatrix = imageMatrixValue
-                }
-            }
-
-            start()
-        }
-    }
-
-    private fun clampImagePosition() {
-
-        val bitmap = bitmapReference ?: return
-
-        if (width <= 0 || height <= 0) return
-
-        val values = FloatArray(9)
-        imageMatrixValue.getValues(values)
-
-        val scaleX = values[Matrix.MSCALE_X]
-        val scaleY = values[Matrix.MSCALE_Y]
-
-        val imageWidth = bitmap.width * scaleX
-        val imageHeight = bitmap.height * scaleY
-
-        val currentX = values[Matrix.MTRANS_X]
-        val currentY = values[Matrix.MTRANS_Y]
-
-        val correctedX = when {
-            imageWidth <= width ->
-                (width - imageWidth) / 2f
-
-            currentX > 0f ->
-                0f
-
-            currentX + imageWidth < width ->
-                width - imageWidth
-
-            else ->
-                currentX
-        }
-
-        val correctedY = when {
-            imageHeight <= height ->
-                (height - imageHeight) / 2f
-
-            currentY > 0f ->
-                0f
-
-            currentY + imageHeight < height ->
-                height - imageHeight
-
-            else ->
-                currentY
-        }
-
-        imageMatrixValue.postTranslate(
-            correctedX - currentX,
-            correctedY - currentY
-        )
-    }
-
-    override fun onTouchEvent(event: MotionEvent): Boolean {
-
-        scaleDetector.onTouchEvent(event)
-        gestureDetector.onTouchEvent(event)
-
-        when (event.actionMasked) {
-
-            MotionEvent.ACTION_DOWN -> {
-
-                zoomAnimator?.cancel()
-
-                lastX = event.x
-                lastY = event.y
-
-                isDragging = true
-                isPinching = false
-
-                parent?.requestDisallowInterceptTouchEvent(
-                    currentScale > 1.01f
-                )
-
-                return true
-            }
-
-            MotionEvent.ACTION_POINTER_DOWN -> {
-
-                isPinching = true
-                isDragging = false
-
-                parent?.requestDisallowInterceptTouchEvent(true)
-
-
-private class ZoomComicImageView @JvmOverloads constructor(
-    context: android.content.Context,
-    attrs: AttributeSet? = null
-) : ImageView(context, attrs) {
-
-    private val imageMatrixValue = Matrix()
-    private var bitmapReference: Bitmap? = null
-
-    private var currentScale = 1f
-    private val minScale = 1f
-    private val maxScale = 5f
-    private val doubleTapScale = 2.5f
-
-    private var lastX = 0f
-    private var lastY = 0f
-    private var isDragging = false
-    private var isPinching = false
+    private var movedDuringTouch = false
 
     private var lastTapTime = 0L
     private var lastTapX = 0f
     private var lastTapY = 0f
 
     private val doubleTapTimeout =
-        android.view.ViewConfiguration.getDoubleTapTimeout().toLong()
+        ViewConfiguration.getDoubleTapTimeout().toLong()
 
     private val doubleTapSlop =
-        android.view.ViewConfiguration.get(context).scaledTouchSlop * 2f
+        ViewConfiguration.get(context).scaledTouchSlop * 2f
 
-    private var zoomAnimator: ValueAnimator? = null
+    private val zoomAnimator: ValueAnimator? = null
+    private var activeZoomAnimator: ValueAnimator? = zoomAnimator
 
     private val scaleDetector = ScaleGestureDetector(
         context,
@@ -368,7 +73,7 @@ private class ZoomComicImageView @JvmOverloads constructor(
             override fun onScaleBegin(
                 detector: ScaleGestureDetector
             ): Boolean {
-                zoomAnimator?.cancel()
+                activeZoomAnimator?.cancel()
                 parent?.requestDisallowInterceptTouchEvent(true)
                 isPinching = true
                 lastTapTime = 0L
@@ -423,7 +128,7 @@ private class ZoomComicImageView @JvmOverloads constructor(
 
     fun setComicBitmap(bitmap: Bitmap?) {
 
-        zoomAnimator?.cancel()
+        activeZoomAnimator?.cancel()
 
         bitmapReference = bitmap
         setImageBitmap(bitmap)
@@ -476,7 +181,7 @@ private class ZoomComicImageView @JvmOverloads constructor(
 
         val bitmap = bitmapReference ?: return
 
-        zoomAnimator?.cancel()
+        activeZoomAnimator?.cancel()
 
         currentScale = 1f
         fitImageToView(bitmap)
@@ -488,7 +193,7 @@ private class ZoomComicImageView @JvmOverloads constructor(
         focusY: Float
     ) {
 
-        zoomAnimator?.cancel()
+        activeZoomAnimator?.cancel()
 
         val safeTarget = targetScale.coerceIn(
             minScale,
@@ -501,7 +206,7 @@ private class ZoomComicImageView @JvmOverloads constructor(
             return
         }
 
-        zoomAnimator = ValueAnimator.ofFloat(
+        activeZoomAnimator = ValueAnimator.ofFloat(
             startScale,
             safeTarget
         ).apply {
@@ -613,11 +318,15 @@ private class ZoomComicImageView @JvmOverloads constructor(
 
             MotionEvent.ACTION_DOWN -> {
 
-                zoomAnimator?.cancel()
+                activeZoomAnimator?.cancel()
+
+                downX = event.x
+                downY = event.y
 
                 lastX = event.x
                 lastY = event.y
 
+                movedDuringTouch = false
                 isDragging = true
                 isPinching = false
 
@@ -646,6 +355,17 @@ private class ZoomComicImageView @JvmOverloads constructor(
                     parent?.requestDisallowInterceptTouchEvent(true)
 
                     return true
+                }
+
+                val totalDx = event.x - downX
+                val totalDy = event.y - downY
+
+                if (
+                    abs(totalDx) > doubleTapSlop ||
+                    abs(totalDy) > doubleTapSlop
+                ) {
+                    movedDuringTouch = true
+                    lastTapTime = 0L
                 }
 
                 if (currentScale > 1.01f && isDragging) {
@@ -690,10 +410,13 @@ private class ZoomComicImageView @JvmOverloads constructor(
 
                 isDragging = false
 
-                if (!isPinching && event.pointerCount == 1) {
+                if (
+                    !isPinching &&
+                    !movedDuringTouch &&
+                    event.pointerCount == 1
+                ) {
 
                     val currentTime = event.eventTime
-
                     val deltaTime = currentTime - lastTapTime
 
                     val dx = event.x - lastTapX
@@ -756,7 +479,6 @@ private class ZoomComicImageView @JvmOverloads constructor(
         return true
     }
 }
-
 
 private class ComicPageAdapter(
     private val zipFilePath: String,
@@ -923,7 +645,6 @@ private class ComicPageAdapter(
         return sampleSize.coerceAtLeast(1)
     }
 }
-
 fun MainActivity.openArchive(
     uri: Uri,
     historyPath: String?,
