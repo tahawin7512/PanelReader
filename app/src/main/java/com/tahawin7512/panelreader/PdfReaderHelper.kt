@@ -1,6 +1,8 @@
 package com.tahawin7512.panelreader
 
 import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
 import android.graphics.pdf.PdfRenderer
 import android.net.Uri
 import android.os.ParcelFileDescriptor
@@ -11,7 +13,6 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import java.io.File
 
-// تابع استاندارد openPdf برای فایل‌های PDF
 fun MainActivity.openPdf(uri: Uri, historyPath: String?, startPage: Int = 0) {
     enterReaderMode()
     updateHistoryPage(historyPath, startPage)
@@ -53,7 +54,6 @@ fun MainActivity.openPdf(uri: Uri, historyPath: String?, startPage: Int = 0) {
     }.start()
 }
 
-// نمایش بهینه صفحات PDF همراه با پرش دقیق به آخرین صفحه خوانده‌شده پس از لود شدن
 fun MainActivity.showPdfPagesOptimized(
     pdfRenderer: PdfRenderer,
     fileDescriptor: ParcelFileDescriptor,
@@ -63,7 +63,10 @@ fun MainActivity.showPdfPagesOptimized(
 ) {
     contentArea.removeAllViews()
 
-    val scrollView = ScrollView(this)
+    val scrollView = ScrollView(this).apply {
+        setBackgroundColor(Color.parseColor("#303030"))
+    }
+    
     val container = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
         layoutParams = ViewGroup.LayoutParams(
@@ -100,12 +103,13 @@ fun MainActivity.showPdfPagesOptimized(
 
     var isReadyToSave = false
 
-    // رندر صفحات PDF در ترد پس‌زمینه و اسکرول به صفحه هدف به محض آماده شدن آن
     Thread {
         try {
             for (i in 0 until pageCount) {
                 val page = pdfRenderer.openPage(i)
                 val bitmap = Bitmap.createBitmap(page.width, page.height, Bitmap.Config.ARGB_8888)
+                val canvas = Canvas(bitmap)
+                canvas.drawColor(Color.WHITE) // رفع مشکل سیاهی پس‌زمینه PDF
                 page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
                 page.close()
 
@@ -113,7 +117,6 @@ fun MainActivity.showPdfPagesOptimized(
                     imageViews[i].post {
                         imageViews[i].setImageBitmap(bitmap)
                         
-                        // اگر این همان صفحه ذخیره‌شده است، پس از اعمال تصویر و مشخص شدن ارتفاع، به آن اسکرول کن
                         if (i == targetPage && targetPage > 0) {
                             scrollView.post {
                                 scrollView.scrollTo(0, imageViews[targetPage].top)
@@ -126,7 +129,6 @@ fun MainActivity.showPdfPagesOptimized(
                 }
             }
 
-            // اگر صفحه هدف صفر بود یا فایل تمام شد
             if (targetPage <= 0) {
                 scrollView.post {
                     isReadyToSave = true
@@ -139,7 +141,6 @@ fun MainActivity.showPdfPagesOptimized(
         }
     }.start()
 
-    // رصد موقعیت اسکرول برای ذخیره آخرین صفحه هنگام مطالعه
     scrollView.viewTreeObserver.addOnScrollChangedListener {
         if (!isReadyToSave) return@addOnScrollChangedListener
 
