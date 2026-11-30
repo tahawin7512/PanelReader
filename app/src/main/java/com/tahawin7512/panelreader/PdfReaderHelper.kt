@@ -42,9 +42,11 @@ fun MainActivity.openPdf(uri: Uri, historyPath: String?, startPage: Int = 0) {
             val pdfRenderer = PdfRenderer(fileDescriptor)
             val pageCount = pdfRenderer.pageCount
 
+            val validPath = historyPath ?: uri.toString()
+
             if (pageCount > 0) {
                 runOnUiThread {
-                    showPdfPagesOptimized(pdfRenderer, fileDescriptor, historyPath ?: uri.toString(), pageCount, startPage)
+                    showPdfPagesOptimized(pdfRenderer, fileDescriptor, validPath, pageCount, startPage)
                 }
             } else {
                 pdfRenderer.close()
@@ -115,9 +117,12 @@ fun MainActivity.showPdfPagesOptimized(
         try {
             for (i in 0 until pageCount) {
                 val page = pdfRenderer.openPage(i)
-                val bitmap = Bitmap.createBitmap(page.width, page.height, Bitmap.Config.ARGB_8888)
+                // افزایش کیفیت و وضوح رندر با ضریب 2 برابر
+                val scale = 2.0f
+                val bitmap = Bitmap.createBitmap((page.width * scale).toInt(), (page.height * scale).toInt(), Bitmap.Config.ARGB_8888)
                 val canvas = Canvas(bitmap)
                 canvas.drawColor(Color.WHITE)
+                canvas.scale(scale, scale)
                 page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
                 page.close()
 
