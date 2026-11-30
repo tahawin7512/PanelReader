@@ -17,15 +17,23 @@ fun MainActivity.openPdf(uri: Uri, historyPath: String?, startPage: Int = 0) {
     enterReaderMode()
     updateHistoryPage(historyPath, startPage)
 
-    if (historyPath.isNullOrEmpty()) {
-        showMessage("Invalid file path")
-        return
-    }
-
     Thread {
         try {
-            val file = File(historyPath)
-            if (!file.exists()) {
+            var file: File? = null
+            if (!historyPath.isNullOrEmpty()) {
+                val f = File(historyPath)
+                if (f.exists()) file = f
+            }
+            if (file == null) {
+                file = File(cacheDir, "temp_pdf_${System.currentTimeMillis()}.pdf")
+                contentResolver.openInputStream(uri)?.use { input ->
+                    file.outputStream().use { output ->
+                        input.copyTo(output)
+                    }
+                }
+            }
+
+            if (file == null || !file.exists()) {
                 runOnUiThread { showMessage("PDF file not found") }
                 return@Thread
             }
@@ -36,7 +44,7 @@ fun MainActivity.openPdf(uri: Uri, historyPath: String?, startPage: Int = 0) {
 
             if (pageCount > 0) {
                 runOnUiThread {
-                    showPdfPagesOptimized(pdfRenderer, fileDescriptor, historyPath, pageCount, startPage)
+                    showPdfPagesOptimized(pdfRenderer, fileDescriptor, historyPath ?: uri.toString(), pageCount, startPage)
                 }
             } else {
                 pdfRenderer.close()
@@ -109,37 +117,38 @@ fun MainActivity.showPdfPagesOptimized(
                 val page = pdfRenderer.openPage(i)
                 val bitmap = Bitmap.createBitmap(page.width, page.height, Bitmap.Config.ARGB_8888)
                 val canvas = Canvas(bitmap)
-                canvas.drawColor(Color.WHITE) // رفع مشکل سیاهی پس‌زمینه PDF
+                canvas.drawColor(Color.WHITE)
                 page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
                 page.close()
 
                 if (i in imageViews.indices) {
                     imageViews[i].post {
                         imageViews[i].setImageBitmap(bitmap)
-                        
-                        if (i == targetPage && targetPage > 0) {
-                            scrollView.post {
-                                scrollView.scrollTo(0, imageViews[targetPage].top)
-                                scrollView.postDelayed({
-                                    isReadyToSave = true
-                                }, 400)
-                            }
-                        }
                     }
                 }
             }
-
-            if (targetPage <= 0) {
-                scrollView.post {
-                    isReadyToSave = true
-                }
-            }
-
             pdfRenderer.close()
             fileDescriptor.close()
         } catch (e: Exception) {
         }
     }.start()
+
+    scrollView.post {
+        val safeTarget = if (targetPage in imageViews.indices) targetPage else 0
+        if (safeTarget > 0) {
+            scrollView.postDelayed({
+                val targetView = imageViews[safeTarget]
+                scrollView.scrollTo(0, targetView.top)
+                scrollView.postDelayed({
+                    isReadyToSave = true
+                }, 300)
+            }, 300)
+        } else {
+            scrollView.postDelayed({
+                isReadyToSave = true
+            }, 300)
+        }
+    }
 
     scrollView.viewTreeObserver.addOnScrollChangedListener {
         if (!isReadyToSave) return@addOnScrollChangedListener
