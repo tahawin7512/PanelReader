@@ -1,4 +1,3 @@
-
 package com.tahawin7512.panelreader
 
 import android.animation.ValueAnimator
@@ -23,7 +22,6 @@ import java.io.File
 import java.util.concurrent.Executors
 import java.util.zip.ZipFile
 import kotlin.math.abs
-import kotlin.math.max
 import kotlin.math.min
 
 data class ComicPageInfo(
@@ -269,35 +267,31 @@ private class ZoomComicImageView @JvmOverloads constructor(
         val currentY = values[Matrix.MTRANS_Y]
 
         val correctedX = when {
-            imageWidth <= width -> {
+            imageWidth <= width ->
                 (width - imageWidth) / 2f
-            }
 
-            currentX > 0f -> {
+            currentX > 0f ->
                 0f
-            }
 
-            currentX + imageWidth < width -> {
+            currentX + imageWidth < width ->
                 width - imageWidth
-            }
 
-            else -> currentX
+            else ->
+                currentX
         }
 
         val correctedY = when {
-            imageHeight <= height -> {
+            imageHeight <= height ->
                 (height - imageHeight) / 2f
-            }
 
-            currentY > 0f -> {
+            currentY > 0f ->
                 0f
-            }
 
-            currentY + imageHeight < height -> {
+            currentY + imageHeight < height ->
                 height - imageHeight
-            }
 
-            else -> currentY
+            else ->
+                currentY
         }
 
         imageMatrixValue.postTranslate(
@@ -367,7 +361,6 @@ private class ZoomComicImageView @JvmOverloads constructor(
                     return true
                 }
 
-                // در حالت عادی، اسکرول عمودی به RecyclerView واگذار می‌شود.
                 parent?.requestDisallowInterceptTouchEvent(false)
 
                 lastX = event.x
@@ -703,7 +696,10 @@ fun MainActivity.openArchive(
         } catch (error: Exception) {
 
             runOnUiThread {
-                showMessage("Could not open archive: ${error.message}")
+
+                showMessage(
+                    "Could not open archive: ${error.message}"
+                )
             }
         }
 
@@ -818,4 +814,124 @@ fun MainActivity.showComicPagesOptimized(
 
     val safePage = targetPage.coerceIn(
         0,
-        ima
+        imageNames.lastIndex
+    )
+
+    val layoutManager = recyclerView.layoutManager
+        as LinearLayoutManager
+
+    var hasRestoredPosition = false
+    var lastSavedPage = safePage
+
+    val saveHandler = android.os.Handler(
+        android.os.Looper.getMainLooper()
+    )
+
+    fun findPageAtViewportCenter(): Int {
+
+        val centerY = recyclerView.height / 2
+
+        var closestPosition = RecyclerView.NO_POSITION
+        var smallestDistance = Int.MAX_VALUE
+
+        for (i in 0 until layoutManager.childCount) {
+
+            val child = layoutManager.getChildAt(i) ?: continue
+
+            val position = recyclerView.getChildAdapterPosition(child)
+
+            if (position == RecyclerView.NO_POSITION) continue
+
+            val top = layoutManager.getDecoratedTop(child)
+            val bottom = layoutManager.getDecoratedBottom(child)
+
+            if (centerY in top..bottom) {
+                return position
+            }
+
+            val childCenter = (top + bottom) / 2
+            val distance = abs(childCenter - centerY)
+
+            if (distance < smallestDistance) {
+
+                smallestDistance = distance
+                closestPosition = position
+            }
+        }
+
+        return closestPosition
+    }
+
+    fun saveCurrentComicPage() {
+
+        if (!hasRestoredPosition) return
+
+        val currentPage = findPageAtViewportCenter()
+
+        if (
+            currentPage != RecyclerView.NO_POSITION &&
+            currentPage != lastSavedPage
+        ) {
+
+            lastSavedPage = currentPage
+
+            updateHistoryPage(
+                historyPath,
+                currentPage
+            )
+        }
+    }
+
+    val saveRunnable = Runnable {
+        saveCurrentComicPage()
+    }
+
+    // بازگرداندن صفحه قبلی مطالعه
+    recyclerView.post {
+
+        layoutManager.scrollToPositionWithOffset(
+            safePage,
+            0
+        )
+
+        recyclerView.post {
+
+            hasRestoredPosition = true
+            lastSavedPage = safePage
+        }
+    }
+
+    recyclerView.addOnScrollListener(
+        object : RecyclerView.OnScrollListener() {
+
+            override fun onScrolled(
+                recyclerView: RecyclerView,
+                dx: Int,
+                dy: Int
+            ) {
+
+                if (!hasRestoredPosition) return
+
+                saveHandler.removeCallbacks(saveRunnable)
+
+                saveHandler.postDelayed(
+                    saveRunnable,
+                    300
+                )
+            }
+
+            override fun onScrollStateChanged(
+                recyclerView: RecyclerView,
+                newState: Int
+            ) {
+
+                if (newState == RecyclerView.SCROLL_STATE_IDLE) {
+
+                    saveHandler.removeCallbacks(saveRunnable)
+
+                    saveCurrentComicPage()
+                }
+            }
+        }
+    )
+}
