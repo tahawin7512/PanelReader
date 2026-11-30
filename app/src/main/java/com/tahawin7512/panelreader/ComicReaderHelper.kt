@@ -1,5 +1,6 @@
 package com.tahawin7512.panelreader
 
+import android.content.res.Resources
 import android.graphics.BitmapFactory
 import android.graphics.Color
 import android.net.Uri
@@ -70,7 +71,7 @@ fun MainActivity.showComicPagesOptimized(path: String, imageNames: List<String>,
     }
 
     val screenWidth = resources.displayMetrics.widthPixels
-    val defaultPageHeight = (screenWidth * 1.45).toInt() // ارتفاع پیش‌فرض برای جلوگیری از خطای محاسبه موقعیت
+    val defaultPageHeight = (screenWidth * 1.45).toInt()
 
     val imageViews = mutableListOf<ImageView>()
 
@@ -117,7 +118,6 @@ fun MainActivity.showComicPagesOptimized(path: String, imageNames: List<String>,
 
     loadWindow(targetPage)
 
-    // پرش مستقیم به صفحه هدف با استفاده از ارتفاع پیش‌فرض دقیق
     scrollView.post {
         val safeTarget = if (targetPage in imageNames.indices) targetPage else 0
         if (safeTarget > 0) {
@@ -162,6 +162,8 @@ private fun loadImagesBatch(zipFilePath: String, imageNames: List<String>, image
         val options = BitmapFactory.Options().apply {
             inPreferredConfig = android.graphics.Bitmap.Config.RGB_565
         }
+        val density = Resources.getSystem().displayMetrics.density
+        val marginPx = (4 * density).toInt()
         
         for (i in start until end) {
             if (i in imageViews.indices) {
@@ -187,7 +189,7 @@ private fun loadImagesBatch(zipFilePath: String, imageNames: List<String>, image
                                     LinearLayout.LayoutParams.MATCH_PARENT,
                                     LinearLayout.LayoutParams.WRAP_CONTENT
                                 ).apply {
-                                    bottomMargin = dp(4)
+                                    bottomMargin = marginPx
                                 }
                             }
                         }
@@ -213,13 +215,15 @@ private fun loadSingleImageSync(zipFilePath: String, imageName: String, imageVie
             input.close()
             zipFile.close()
             if (bitmap != null) {
+                val density = Resources.getSystem().displayMetrics.density
+                val marginPx = (4 * density).toInt()
                 imageView.post {
                     imageView.setImageBitmap(bitmap)
                     imageView.layoutParams = LinearLayout.LayoutParams(
                         LinearLayout.LayoutParams.MATCH_PARENT,
                         LinearLayout.LayoutParams.WRAP_CONTENT
                     ).apply {
-                        bottomMargin = dp(4)
+                        bottomMargin = marginPx
                     }
                 }
             }
