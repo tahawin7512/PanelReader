@@ -1,95 +1,148 @@
 package com.tahawin7512.panelreader
 
-import android.graphics.Color
+import android.graphics.Bitmap
+import android.graphics.pdf.PdfRenderer
 import android.net.Uri
-import android.view.Gravity
+import android.os.ParcelFileDescriptor
 import android.view.ViewGroup
 import android.widget.FrameLayout
-import android.widget.TextView
-import com.github.barteksc.pdfviewer.PDFView
+import android.widget.ImageView
+import android.widget.LinearLayout
+import android.widget.ScrollView
 import java.io.File
 
-// تابع کمکی برای باز کردن PDF در محیط جداگانه
-fun MainActivity.openPdf(
-    uri: Uri,
-    historyPath: String? = null,
-    startPage: Int = 0
-) {
-    try {
-        enterReaderMode()
-        contentArea.removeAllViews()
+// تابع استاندارد openPdf بدون تداخل امضا
+fun MainActivity.openPdf(uri: Uri, path: String?, page: Int = 0) {
+    enterReaderMode()
+    updateHistoryPage(path, page)
 
-        val pdfView = PDFView(this, null)
+    if (path.isNullOrEmpty()) {
+        showMessage("Invalid file path")
+        return
+    }
 
-        contentArea.addView(
-            pdfView,
-            FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.MATCH_PARENT
-            )
-        )
+    Thread {
+        try {
+            val file = File(path)
+            if (!file.exists()) {
+                runOnUiThread { showMessage("PDF file not found") }
+                return@Thread
+            }
 
-        var currentPage = startPage.coerceAtLeast(0)
-        var totalPages = 0
+            val fileDescriptor = ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
+            val pdfRenderer = PdfRenderer(fileDescriptor)
+            val pageCount = pdfRenderer.pageCount
 
-        val pageBar = TextView(this).apply {
-            text = "TAP TO SHOW PAGE"
-            textSize = 12f
-            setTextColor(Color.WHITE)
-            gravity = Gravity.CENTER
-            setPadding(dp(16), dp(8), dp(16), dp(8))
-            background = roundedBackground(
-                Color.argb(210, 45, 45, 55),
-                18
-            )
-            isClickable = true
-            isFocusable = true
-        }
-
-        val pageBarParams = FrameLayout.LayoutParams(
-            ViewGroup.LayoutParams.WRAP_CONTENT,
-            dp(44),
-            Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
-        ).apply {
-            bottomMargin = dp(16)
-        }
-
-        contentArea.addView(pageBar, pageBarParams)
-
-        val hidePageInfo = Runnable {
-            pageBar.text = "TAP TO SHOW PAGE"
-        }
-
-        fun showPageInfo() {
-            pageBar.text = if (totalPages > 0) {
-                "Page ${currentPage + 1} of $totalPages"
+            if (pageCount > 0) {
+                runOnUiThread {
+                    showPdfPagesOptimized(pdfRenderer, fileDescriptor, path, pageCount, page)
+                }
             } else {
-                "Page ${currentPage + 1}"
+                pdfRenderer.close()
+                fileDescriptor.close()
+                runOnUiThread {
+                    showMessage("PDF file is empty")
+                }
             }
 
-            pageBar.removeCallbacks(hidePageInfo)
-            pageBar.postDelayed(hidePageInfo, 1500L)
-        }
-
-        pageBar.setOnClickListener {
-            showPageInfo()
-        }
-
-        pdfView.fromUri(uri)
-            .defaultPage(currentPage)
-            .enableSwipe(true)
-            .pageFling(false)
-            .onPageChange { page, pageCount ->
-                currentPage = page
-                totalPages = pageCount
-                updateHistoryPage(historyPath, page)
-                showPageInfo()
+        } catch (error: Exception) {
+            runOnUiThread {
+                showMessage("Could not open PDF: ${error.message}")
             }
-            .load()
+        }
+    }.start()
+}
 
-    } catch (error: Exception) {
-        showMessage(
-            "Could not open PDF: ${error.message}"
+fun MainActivity.showPdfPagesOptimized(
+    pdfRenderer: PdfRenderer,
+    fileDescriptor: ParcelFileDescriptor,
+    path: String,
+    pageCount: Int,
+    targetPage: Int
+) {
+    contentArea.removeAllViews()
+
+    val scrollView = ScrollView(this)
+    val container = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        layoutParams = ViewGroup.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT
         )
+    }
+
+    val imageViews = mutableListOf<ImageView>()
+
+    for (i in 0 until pageCount) {
+        val imageView = ImageView(this).apply {
+            adjustViewBounds = true
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply {
+                bottomMargin = dp(8)
+            }
+        }
+        imageViews.add(imageView)
+        container.addView(imageView)
+    }
+
+    scrollView.addView(container)
+    contentArea.addView(
+        scrollView,
+        FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.MATCH_PARENT
+        )
+    )
+
+    var isReadyToSave = false
+
+    Thread {
+        try {
+            for (i in 0 until pageCount) {
+                val page = pdfRenderer.openPage(i)
+                val bitmap = Bitmap.createBitmap(page.width, page.height, Bitmap.Config.ARGB_8888)
+                page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                page.close()
+
+                if (i in imageViews.indices) {
+                    imageViews[i].post {
+                        imageViews[i].setImageBitmap(bitmap)
+                    }
+                }
+            }
+            pdfRenderer.close()
+            fileDescriptor.close()
+        } catch (e: Exception) {
+        }
+    }.start()
+
+    if (targetPage > 0 && targetPage < imageViews.size) {
+        scrollView.post {
+            val targetView = imageViews[targetPage]
+            scrollView.scrollTo(0, targetView.top)
+
+            scrollView.postDelayed({
+                isReadyToSave = true
+            }, 500)
+        }
+    } else {
+        scrollView.post {
+            isReadyToSave = true
+        }
+    }
+
+    scrollView.viewTreeObserver.addOnScrollChangedListener {
+        if (!isReadyToSave) return@addOnScrollChangedListener
+
+        val scrollY = scrollView.scrollY
+        for ((index, view) in imageViews.withIndex()) {
+            if (view.top <= scrollY + 300 && view.bottom >= scrollY - 100) {
+                updateHistoryPage(path, index)
+                break
+            }
+        }
     }
 }
