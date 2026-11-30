@@ -13,15 +13,15 @@ import java.io.File
 import java.util.zip.ZipFile
 import java.util.concurrent.Executors
 
-fun MainActivity.openArchive(uri: Uri, path: String?, page: Int = 0) {
+fun MainActivity.openArchive(uri: Uri, historyPath: String?, page: Int = 0) {
     enterReaderMode()
-    updateHistoryPage(path, page)
+    updateHistoryPage(historyPath, page)
 
     Thread {
         try {
             var file: File? = null
-            if (!path.isNullOrEmpty()) {
-                val f = File(path)
+            if (!historyPath.isNullOrEmpty()) {
+                val f = File(historyPath)
                 if (f.exists()) file = f
             }
             if (file == null) {
@@ -51,9 +51,11 @@ fun MainActivity.openArchive(uri: Uri, path: String?, page: Int = 0) {
             imageNames.sort()
             zipFile.close()
 
+            val validHistoryPath = historyPath ?: uri.toString()
+
             if (imageNames.isNotEmpty()) {
                 runOnUiThread {
-                    showComicPagesOptimized(file.absolutePath, imageNames, page)
+                    showComicPagesOptimized(file.absolutePath, validHistoryPath, imageNames, page)
                 }
             } else {
                 runOnUiThread {
@@ -69,7 +71,7 @@ fun MainActivity.openArchive(uri: Uri, path: String?, page: Int = 0) {
     }.start()
 }
 
-fun MainActivity.showComicPagesOptimized(path: String, imageNames: List<String>, targetPage: Int) {
+fun MainActivity.showComicPagesOptimized(cacheFilePath: String, historyPath: String, imageNames: List<String>, targetPage: Int) {
     contentArea.removeAllViews()
 
     val scrollView = ScrollView(this).apply {
@@ -125,7 +127,7 @@ fun MainActivity.showComicPagesOptimized(path: String, imageNames: List<String>,
         if (centerIndex != lastLoadedCenter) {
             lastLoadedCenter = centerIndex
             loadExecutor.submit {
-                loadImagesBatch(path, imageNames, imageViews, start, end)
+                loadImagesBatch(cacheFilePath, imageNames, imageViews, start, end)
             }
         }
     }
@@ -135,7 +137,7 @@ fun MainActivity.showComicPagesOptimized(path: String, imageNames: List<String>,
 
     scrollView.post {
         if (safeTarget > 0) {
-            loadSingleImageSync(path, imageNames[safeTarget], imageViews[safeTarget])
+            loadSingleImageSync(cacheFilePath, imageNames[safeTarget], imageViews[safeTarget])
             scrollView.post {
                 val targetView = imageViews[safeTarget]
                 scrollView.scrollTo(0, targetView.top)
@@ -163,7 +165,8 @@ fun MainActivity.showComicPagesOptimized(path: String, imageNames: List<String>,
 
         for ((index, view) in imageViews.withIndex()) {
             if (view.top <= scrollY + 400 && view.bottom >= scrollY - 200) {
-                updateHistoryPage(path, index)
+                // استفاده از historyPath ثابت و اصلی برای ذخیره تاریخچه
+                updateHistoryPage(historyPath, index)
                 break
             }
         }
