@@ -82,7 +82,8 @@ private fun decodeHistoryField(value: String): String? =
     } catch (_: Exception) {
         null
     }
-    fun Context.saveHistory(historyList: List<HistoryItem>) =
+
+fun Context.saveHistory(historyList: List<HistoryItem>) =
     synchronized(historyLock) {
         try {
             val file = File(filesDir, "reading_history.txt")
@@ -185,6 +186,7 @@ fun MainActivity.clearHistory() {
     saveHistory(emptyList())
     showHomeContent()
 }
+
 fun MainActivity.openHistoryItem(item: HistoryItem) {
     val file = File(item.path)
 
@@ -193,6 +195,12 @@ fun MainActivity.openHistoryItem(item: HistoryItem) {
         showMessage("This saved file is no longer available.")
         return
     }
+
+    // انتقال فایل به ابتدای تاریخچه و ثبت زمان بازشدن مجدد
+    val updatedItem = item.copy(
+        timestamp = System.currentTimeMillis()
+    )
+    addToHistory(updatedItem)
 
     val uri = Uri.fromFile(file)
 
