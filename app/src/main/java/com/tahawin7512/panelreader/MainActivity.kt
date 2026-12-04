@@ -30,7 +30,6 @@ import java.util.zip.ZipInputStream
 
 class MainActivity : Activity() {
 
-
     private lateinit var root: LinearLayout
     lateinit var contentArea: FrameLayout
     private lateinit var statusText: TextView
@@ -436,7 +435,6 @@ class MainActivity : Activity() {
             }
 
             home.addView(
-
                 emptyText,
                 LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT,
@@ -697,7 +695,6 @@ class MainActivity : Activity() {
         startActivityForResult(picker, 1001)
     }
 
-
     @Deprecated("Deprecated by Android, kept for compatibility")
     override fun onActivityResult(
         requestCode: Int,
@@ -809,7 +806,6 @@ class MainActivity : Activity() {
             }
         }
     }
-
 
     fun showMessage(message: String) {
         showHome()
