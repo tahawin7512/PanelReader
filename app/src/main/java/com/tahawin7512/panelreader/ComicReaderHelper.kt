@@ -5,7 +5,6 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Color
 import android.graphics.Matrix
-import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.util.AttributeSet
 import android.util.LruCache
@@ -18,7 +17,6 @@ import android.view.Gravity
 import android.view.animation.DecelerateInterpolator
 import android.widget.FrameLayout
 import android.widget.ImageView
-import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.TextView
 import androidx.recyclerview.widget.LinearLayoutManager
@@ -314,8 +312,7 @@ private class ZoomComicImageView @JvmOverloads constructor(
             correctedY - currentY
         )
     }
-
-    override fun onTouchEvent(event: MotionEvent): Boolean {
+        override fun onTouchEvent(event: MotionEvent): Boolean {
 
         scaleDetector.onTouchEvent(event)
 
@@ -484,6 +481,7 @@ private class ZoomComicImageView @JvmOverloads constructor(
         return true
     }
 }
+
 private class ComicPageAdapter(
     private val zipFilePath: String,
     private val pages: List<ComicPageInfo>,
@@ -492,12 +490,10 @@ private class ComicPageAdapter(
 
     private val executor = Executors.newFixedThreadPool(2)
 
-    // Keep decoded pages in a bounded cache to avoid consuming an
-    // excessive portion of the app heap on devices with large memory.
+    // Keep the decoded-page cache bounded on low-memory devices.
     private val bitmapCache = object : LruCache<String, Bitmap>(
         ((Runtime.getRuntime().maxMemory() / 1024 / 8)
-            .coerceAtMost(48L * 1024L)
-            .coerceAtLeast(8L * 1024L)).toInt()
+            .coerceAtMost(48L * 1024L)).toInt()
     ) {
         override fun sizeOf(key: String, bitmap: Bitmap): Int {
             return bitmap.byteCount / 1024
@@ -614,15 +610,14 @@ private class ComicPageAdapter(
                 val sampleSize = calculateSampleSize(
                     boundsOptions.outWidth,
                     boundsOptions.outHeight,
-                    pageWidth * 2
+                    (pageWidth * 2).coerceAtLeast(1),
+                    12_000_000L
                 )
 
                 val decodeOptions = BitmapFactory.Options().apply {
 
                     inSampleSize = sampleSize
                     inPreferredConfig = Bitmap.Config.RGB_565
-                    inDither = true
-                    inScaled = false
                 }
 
                 zip.getInputStream(entry).use { input ->
@@ -643,95 +638,59 @@ private class ComicPageAdapter(
     private fun calculateSampleSize(
         originalWidth: Int,
         originalHeight: Int,
-        targetWidth: Int
+        targetWidth: Int,
+        maxPixels: Long
     ): Int {
-
         if (originalWidth <= 0 || originalHeight <= 0 || targetWidth <= 0) {
             return 1
         }
 
-        val maxPixels = 12_000_000L
         var sampleSize = 1
+        while (originalWidth / (sampleSize * 2) >= targetWidth) {
+            sampleSize *= 2
+        }
 
-        while (true) {
-            val nextSample = sampleSize * 2
-            val sampledWidth = (originalWidth / nextSample).coerceAtLeast(1)
-            val sampledHeight = (originalHeight / nextSample).coerceAtLeast(1)
-            val sampledPixels = sampledWidth.toLong() * sampledHeight.toLong()
-            val stillTooWide = sampledWidth >= targetWidth
-            val tooManyPixels = sampledPixels > maxPixels
-
-            if (!stillTooWide && !tooManyPixels) break
-            sampleSize = nextSample
+        // Also limit very large/tall pages to reduce peak memory use.
+        while ((originalWidth.toLong() / sampleSize) *
+            (originalHeight.toLong() / sampleSize) > maxPixels
+        ) {
+            sampleSize *= 2
         }
 
         return sampleSize.coerceAtLeast(1)
     }
-
-    override fun onDetachedFromRecyclerView(recyclerView: RecyclerView) {
-        executor.shutdownNow()
-        super.onDetachedFromRecyclerView(recyclerView)
-    }
 }
 
-private const val COMIC_LOADING_TEXT_TAG = "panel_reader_comic_loading_text"
-
-private fun MainActivity.showComicLoading(message: String) {
+private fun MainActivity.showComicLoading() {
     contentArea.removeAllViews()
+    contentArea.setBackgroundColor(Color.BLACK)
 
-    val overlay = FrameLayout(this).apply {
-        setBackgroundColor(Color.BLACK)
-    }
-
-    val content = LinearLayout(this).apply {
-        orientation = LinearLayout.VERTICAL
+    val container = android.widget.LinearLayout(this).apply {
+        orientation = android.widget.LinearLayout.VERTICAL
         gravity = Gravity.CENTER
-        setPadding(dp(24), dp(24), dp(24), dp(24))
+        setPadding(32, 32, 32, 32)
+        isClickable = false
+        isFocusable = false
     }
 
-    content.addView(
-        ProgressBar(this),
-        LinearLayout.LayoutParams(dp(42), dp(42)).apply {
-            bottomMargin = dp(18)
-        }
-    )
-
-    val messageView = TextView(this).apply {
-        tag = COMIC_LOADING_TEXT_TAG
-        text = message
+    val progress = ProgressBar(this)
+    val message = TextView(this).apply {
+        text = "Loading comic…"
+        setTextColor(Color.WHITE)
         textSize = 14f
         gravity = Gravity.CENTER
-        setTextColor(Color.WHITE)
+        setPadding(0, 20, 0, 0)
     }
 
-    content.addView(
-        messageView,
-        LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.WRAP_CONTENT,
-            ViewGroup.LayoutParams.WRAP_CONTENT
-        )
-    )
-
-    overlay.addView(
-        content,
-        FrameLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT,
-            ViewGroup.LayoutParams.MATCH_PARENT
-        )
-    )
-
+    container.addView(progress)
+    container.addView(message)
     contentArea.addView(
-        overlay,
+        container,
         FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT,
             ViewGroup.LayoutParams.MATCH_PARENT
         )
     )
-}
-
-private fun MainActivity.updateComicLoading(message: String) {
-    val messageView = contentArea.findViewWithTag<TextView>(COMIC_LOADING_TEXT_TAG)
-    messageView?.text = message
 }
 
 fun MainActivity.openArchive(
@@ -741,8 +700,8 @@ fun MainActivity.openArchive(
 ) {
 
     enterReaderMode()
+    showComicLoading()
     updateHistoryPage(historyPath, page)
-    showComicLoading("Opening comic archive…")
 
     Thread {
 
@@ -782,10 +741,6 @@ fun MainActivity.openArchive(
             val finalFile = archiveFile
                 ?: throw Exception("Comic file not found")
 
-            runOnUiThread {
-                updateComicLoading("Scanning comic pages…")
-            }
-
             val imageNames = mutableListOf<String>()
 
             ZipFile(finalFile).use { zip ->
@@ -819,20 +774,9 @@ fun MainActivity.openArchive(
 
             val pageInfo = mutableListOf<ComicPageInfo>()
 
-            runOnUiThread {
-                updateComicLoading("Preparing ${imageNames.size} pages…")
-            }
-
             ZipFile(finalFile).use { zip ->
 
-                for ((index, name) in imageNames.withIndex()) {
-
-                    if (index % 10 == 0 || index == imageNames.lastIndex) {
-                        val progressMessage = "Preparing page ${index + 1} of ${imageNames.size}…"
-                        runOnUiThread {
-                            updateComicLoading(progressMessage)
-                        }
-                    }
+                for (name in imageNames) {
 
                     val entry = zip.getEntry(name) ?: continue
 
@@ -860,10 +804,6 @@ fun MainActivity.openArchive(
             }
 
             val validHistoryPath = historyPath ?: uri.toString()
-
-            runOnUiThread {
-                updateComicLoading("Loading reader…")
-            }
 
             runOnUiThread {
 
@@ -993,19 +933,17 @@ fun MainActivity.showComicPagesOptimized(
         )
     )
 
-    // Small, non-clickable page counter; it does not intercept reader gestures.
+    // Non-clickable overlay: it displays the current page without blocking gestures.
     val pageIndicator = TextView(this).apply {
         text = "Page 1 / ${imageNames.size}"
-        textSize = 12f
         setTextColor(Color.WHITE)
+        textSize = 12f
         gravity = Gravity.CENTER
         setPadding(dp(12), dp(7), dp(12), dp(7))
-        background = GradientDrawable().apply {
-            setColor(0x99000000.toInt())
-            cornerRadius = dp(18).toFloat()
-        }
+        setBackgroundColor(0x99000000.toInt())
         isClickable = false
         isFocusable = false
+        importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
     }
 
     contentArea.addView(
@@ -1013,10 +951,9 @@ fun MainActivity.showComicPagesOptimized(
         FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.WRAP_CONTENT,
             ViewGroup.LayoutParams.WRAP_CONTENT,
-            Gravity.TOP or Gravity.END
+            Gravity.TOP or Gravity.CENTER_HORIZONTAL
         ).apply {
             topMargin = dp(12)
-            marginEnd = dp(12)
         }
     )
 
@@ -1030,6 +967,12 @@ fun MainActivity.showComicPagesOptimized(
 
     var hasRestoredPosition = false
     var lastSavedPage = safePage
+
+    fun updatePageIndicator(position: Int) {
+        if (position != RecyclerView.NO_POSITION && imageNames.isNotEmpty()) {
+            pageIndicator.text = "Page ${position + 1} / ${imageNames.size}"
+        }
+    }
 
     val saveHandler = android.os.Handler(
         android.os.Looper.getMainLooper()
@@ -1076,10 +1019,6 @@ fun MainActivity.showComicPagesOptimized(
 
         val currentPage = findPageAtViewportCenter()
 
-        if (currentPage != RecyclerView.NO_POSITION) {
-            pageIndicator.text = "Page ${currentPage + 1} / ${imageNames.size}"
-        }
-
         if (
             currentPage != RecyclerView.NO_POSITION &&
             currentPage != lastSavedPage
@@ -1098,7 +1037,7 @@ fun MainActivity.showComicPagesOptimized(
         saveCurrentComicPage()
     }
 
-    // بازگرداندن صفحه قبلی مطالعه
+    // Restore the previously saved reading position.
     recyclerView.post {
 
         layoutManager.scrollToPositionWithOffset(
@@ -1110,7 +1049,7 @@ fun MainActivity.showComicPagesOptimized(
 
             hasRestoredPosition = true
             lastSavedPage = safePage
-            pageIndicator.text = "Page ${safePage + 1} / ${imageNames.size}"
+            updatePageIndicator(safePage)
         }
     }
 
@@ -1125,11 +1064,7 @@ fun MainActivity.showComicPagesOptimized(
 
                 if (!hasRestoredPosition) return
 
-                val visiblePage = findPageAtViewportCenter()
-                if (visiblePage != RecyclerView.NO_POSITION) {
-                    pageIndicator.text = "Page ${visiblePage + 1} / ${imageNames.size}"
-                }
-
+                updatePageIndicator(findPageAtViewportCenter())
                 saveHandler.removeCallbacks(saveRunnable)
 
                 saveHandler.postDelayed(
@@ -1145,6 +1080,7 @@ fun MainActivity.showComicPagesOptimized(
 
                 if (newState == RecyclerView.SCROLL_STATE_IDLE) {
 
+                    updatePageIndicator(findPageAtViewportCenter())
                     saveHandler.removeCallbacks(saveRunnable)
 
                     saveCurrentComicPage()
