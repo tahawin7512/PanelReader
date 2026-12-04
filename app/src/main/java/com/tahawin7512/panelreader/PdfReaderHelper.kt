@@ -1,172 +1,191 @@
+
 package com.tahawin7512.panelreader
 
-import android.graphics.Bitmap
-import android.graphics.Canvas
 import android.graphics.Color
-import android.graphics.pdf.PdfRenderer
+import android.graphics.Typeface
 import android.net.Uri
-import android.os.ParcelFileDescriptor
+import android.view.Gravity
+import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
-import android.widget.ImageView
-import android.widget.LinearLayout
-import android.widget.ScrollView
+import android.widget.ProgressBar
+import android.widget.TextView
+import com.github.barteksc.pdfviewer.PDFView
+import com.github.barteksc.pdfviewer.util.FitPolicy
 import java.io.File
 
-fun MainActivity.openPdf(uri: Uri, historyPath: String?, startPage: Int = 0) {
+fun MainActivity.openPdf(
+    uri: Uri,
+    historyPath: String?,
+    startPage: Int = 0
+) {
     enterReaderMode()
-    updateHistoryPage(historyPath, startPage)
+
+    val validPath = historyPath ?: uri.toString()
 
     Thread {
         try {
-            var file: File? = null
+            var pdfFile: File? = null
+
             if (!historyPath.isNullOrEmpty()) {
-                val f = File(historyPath)
-                if (f.exists()) file = f
+                val savedFile = File(historyPath)
+                if (savedFile.exists()) {
+                    pdfFile = savedFile
+                }
             }
-            if (file == null) {
-                file = File(cacheDir, "temp_pdf_${System.currentTimeMillis()}.pdf")
+
+            if (pdfFile == null) {
+                val temporaryFile = File(
+                    cacheDir,
+                    "temp_pdf_${System.currentTimeMillis()}.pdf"
+                )
+
                 contentResolver.openInputStream(uri)?.use { input ->
-                    file.outputStream().use { output ->
+                    temporaryFile.outputStream().use { output ->
                         input.copyTo(output)
                     }
                 }
+
+                pdfFile = temporaryFile
             }
 
-            if (file == null || !file.exists()) {
-                runOnUiThread { showMessage("PDF file not found") }
+            val finalFile = pdfFile
+
+            if (
+                finalFile == null ||
+                !finalFile.exists() ||
+                finalFile.length() == 0L
+            ) {
+                runOnUiThread {
+                    showMessage("PDF file not found or empty")
+                }
                 return@Thread
             }
 
-            val fileDescriptor = ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
-            val pdfRenderer = PdfRenderer(fileDescriptor)
-            val pageCount = pdfRenderer.pageCount
-
-            val validPath = historyPath ?: uri.toString()
-
-            if (pageCount > 0) {
-                runOnUiThread {
-                    showPdfPagesOptimized(pdfRenderer, fileDescriptor, validPath, pageCount, startPage)
-                }
-            } else {
-                pdfRenderer.close()
-                fileDescriptor.close()
-                runOnUiThread {
-                    showMessage("PDF file is empty")
-                }
+            runOnUiThread {
+                showPdfViewer(
+                    finalFile,
+                    validPath,
+                    startPage
+                )
             }
 
         } catch (error: Exception) {
             runOnUiThread {
-                showMessage("Could not open PDF: ${error.message}")
+                showMessage(
+                    "Could not open PDF: ${error.message}"
+                )
             }
         }
     }.start()
 }
-fun MainActivity.showPdfPagesOptimized(
-    pdfRenderer: PdfRenderer,
-    fileDescriptor: ParcelFileDescriptor,
-    path: String,
-    pageCount: Int,
-    targetPage: Int
+
+private fun MainActivity.showPdfViewer(
+    file: File,
+    historyPath: String,
+    startPage: Int
 ) {
-    contentArea.removeAllViews()
-
-    val scrollView = ScrollView(this).apply {
-        setBackgroundColor(Color.parseColor("#303030"))
-    }
-
-    val container = LinearLayout(this).apply {
-        orientation = LinearLayout.VERTICAL
-        layoutParams = ViewGroup.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT,
-            ViewGroup.LayoutParams.WRAP_CONTENT
-        )
-    }
-
-    val imageViews = mutableListOf<ImageView>()
-
-    for (i in 0 until pageCount) {
-        val imageView = ImageView(this).apply {
-            adjustViewBounds = true
-            scaleType = ImageView.ScaleType.FIT_CENTER
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply {
-                bottomMargin = dp(8)
-            }
+    // آزادسازی نمایشگر PDF قبلی
+    for (index in 0 until contentArea.childCount) {
+        val oldView = contentArea.getChildAt(index)
+        if (oldView is PDFView) {
+            oldView.recycle()
         }
-        imageViews.add(imageView)
-        container.addView(imageView)
     }
 
-    scrollView.addView(container)
-    contentArea.addView(
-        scrollView,
+    contentArea.removeAllViews()
+    contentArea.setBackgroundColor(Color.BLACK)
+
+    val container = FrameLayout(this).apply {
+        setBackgroundColor(Color.BLACK)
+    }
+
+    val pdfView = PDFView(this, null)
+
+    val loading = ProgressBar(this).apply {
+        isIndeterminate = true
+    }
+
+    val pageIndicator = TextView(this).apply {
+        text = "Loading..."
+        textSize = 13f
+        setTextColor(Color.WHITE)
+        typeface = Typeface.DEFAULT_BOLD
+        gravity = Gravity.CENTER
+        setPadding(
+            dp(14),
+            dp(8),
+            dp(14),
+            dp(8)
+        )
+        setBackgroundColor(Color.DKGRAY)
+    }
+
+    container.addView(
+        pdfView,
         FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT,
             ViewGroup.LayoutParams.MATCH_PARENT
         )
     )
 
-    var isReadyToSave = false
+    container.addView(
+        loading,
+        FrameLayout.LayoutParams(
+            dp(44),
+            dp(44),
+            Gravity.CENTER
+        )
+    )
 
-    Thread {
-        try {
-            for (i in 0 until pageCount) {
-                val page = pdfRenderer.openPage(i)
-
-                // افزایش کیفیت و وضوح رندر با ضریب 2 برابر
-                val scale = 2.0f
-                val bitmap = Bitmap.createBitmap(
-                    (page.width * scale).toInt(),
-                    (page.height * scale).toInt(),
-                    Bitmap.Config.ARGB_8888
-                )
-                val canvas = Canvas(bitmap)
-                canvas.drawColor(Color.WHITE)
-                canvas.scale(scale, scale)
-                page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
-                page.close()
-                                if (i in imageViews.indices) {
-                    imageViews[i].post {
-                        imageViews[i].setImageBitmap(bitmap)
-                    }
-                }
-            }
-            pdfRenderer.close()
-            fileDescriptor.close()
-        } catch (e: Exception) {
+    container.addView(
+        pageIndicator,
+        FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT,
+            Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
+        ).apply {
+            bottomMargin = dp(18)
         }
-    }.start()
+    )
 
-    scrollView.post {
-        val safeTarget = if (targetPage in imageViews.indices) targetPage else 0
-        if (safeTarget > 0) {
-            scrollView.postDelayed({
-                val targetView = imageViews[safeTarget]
-                scrollView.scrollTo(0, targetView.top)
-                scrollView.postDelayed({
-                    isReadyToSave = true
-                }, 300)
-            }, 300)
-        } else {
-            scrollView.postDelayed({
-                isReadyToSave = true
-            }, 300)
+    contentArea.addView(
+        container,
+        FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.MATCH_PARENT
+        )
+    )
+
+    val safePage = startPage.coerceAtLeast(0)
+
+    pdfView.fromFile(file)
+        .defaultPage(safePage)
+        .enableSwipe(true)
+        .swipeHorizontal(false)
+        .enableDoubletap(true)
+        .pageFitPolicy(FitPolicy.WIDTH)
+        .spacing(dp(8))
+        .onLoad { pageCount ->
+            loading.visibility = View.GONE
+
+            val currentPage = pdfView.currentPage + 1
+            pageIndicator.text = "$currentPage / $pageCount"
         }
-    }
+        .onPageChange { page, pageCount ->
+            pageIndicator.text = "${page + 1} / $pageCount"
 
-    scrollView.viewTreeObserver.addOnScrollChangedListener {
-        if (!isReadyToSave) return@addOnScrollChangedListener
-
-        val scrollY = scrollView.scrollY
-        for ((index, view) in imageViews.withIndex()) {
-            if (view.top <= scrollY + 300 && view.bottom >= scrollY - 100) {
-                updateHistoryPage(path, index)
-                break
-            }
+            updateHistoryPage(
+                historyPath,
+                page
+            )
         }
-    }
+        .onError { error ->
+            loading.visibility = View.GONE
+
+            showMessage(
+                "PDF rendering error: ${error.message}"
+            )
+        }
+        .load()
 }
