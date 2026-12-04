@@ -1,4 +1,3 @@
-
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
@@ -28,4 +27,5 @@ android {
 
 dependencies {
     implementation("com.github.mhiew:android-pdf-viewer:3.2.0-beta.3")
+    implementation("androidx.recyclerview:recyclerview:1.4.0")
 }
