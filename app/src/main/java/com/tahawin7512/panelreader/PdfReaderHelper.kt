@@ -1,4 +1,3 @@
-
 package com.tahawin7512.panelreader
 
 import android.graphics.Color
@@ -11,6 +10,7 @@ import android.widget.FrameLayout
 import android.widget.ProgressBar
 import android.widget.TextView
 import com.github.barteksc.pdfviewer.PDFView
+import com.github.barteksc.pdfviewer.util.Constants
 import com.github.barteksc.pdfviewer.util.FitPolicy
 import java.io.File
 
@@ -85,7 +85,11 @@ private fun MainActivity.showPdfViewer(
     historyPath: String,
     startPage: Int
 ) {
-    // آزادسازی نمایشگر PDF قبلی
+    // PDF rendering optimization
+    Constants.PART_SIZE = 384f
+    Constants.PRELOAD_OFFSET = 0
+
+    // Release previous PDF viewer
     for (index in 0 until contentArea.childCount) {
         val oldView = contentArea.getChildAt(index)
         if (oldView is PDFView) {
