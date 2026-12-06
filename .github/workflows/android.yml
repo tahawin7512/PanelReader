@@ -1,4 +1,3 @@
-
 name: Build Panel Reader APK
 
 on:
@@ -6,11 +5,13 @@ on:
     branches:
       - main
       - feature/reading-history
+      - HTML
 
   pull_request:
     branches:
       - main
       - feature/reading-history
+      - HTML
 
   workflow_dispatch:
 
