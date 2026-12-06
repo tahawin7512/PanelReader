@@ -77,6 +77,14 @@ class MainActivity : Activity() {
         handleIncomingIntent(intent)
     }
 
+    override fun onResume() {
+        super.onResume()
+
+        if (::contentArea.isInitialized && !readerMode) {
+            showHomeContent()
+        }
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
@@ -470,7 +478,8 @@ class MainActivity : Activity() {
             )
         )
     }
-        private fun addFormatCard(
+
+    private fun addFormatCard(
         parent: LinearLayout,
         format: String,
         description: String
@@ -516,8 +525,7 @@ class MainActivity : Activity() {
 
         parent.addView(card, params)
     }
-
-    private fun addHistoryRow(
+        private fun addHistoryRow(
         parent: LinearLayout,
         item: HistoryItem
     ) {
@@ -789,7 +797,7 @@ class MainActivity : Activity() {
 
         when {
             extension == "mhtml" ||
-            extension == "mht" ||
+                extension == "mht" ||
                 mime == "application/x-mimearchive" ||
                 mime == "message/rfc822" -> {
                 saveMhtmlToHistory(uri, name)
