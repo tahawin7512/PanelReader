@@ -533,12 +533,19 @@ class MainActivity : Activity() {
             elevation = dp(1).toFloat()
             isClickable = true
             setOnClickListener {
-                openHistoryItem(item)
+               if (item.type == "mhtml") {
+                  openMhtmlHistoryItem(item)
+               } else {
+                  openHistoryItem(item)
+               }
             }
-        }
 
         val icon = TextView(this).apply {
-            text = if (item.type == "pdf") "PDF" else "CBZ"
+            text = when (item.type) {
+               "pdf" -> "PDF"
+               "mhtml" -> "MHT"
+               else -> "CBZ"
+            }
             textSize = 12f
             typeface = Typeface.DEFAULT_BOLD
             gravity = Gravity.CENTER
