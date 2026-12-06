@@ -1,3 +1,4 @@
+
 package com.tahawin7512.panelreader.mhtml
 
 import android.content.Context
@@ -6,6 +7,7 @@ import java.io.File
 import java.io.IOException
 import java.security.MessageDigest
 import java.util.Locale
+import java.util.UUID
 
 class MhtmlResourceManager(
     context: Context
@@ -14,10 +16,7 @@ class MhtmlResourceManager(
     private val appContext = context.applicationContext
 
     private val resourceDirectory: File =
-        File(
-            appContext.cacheDir,
-            "mhtml_resources"
-        )
+        File(appContext.cacheDir, "mhtml_resources")
 
     private var currentDirectory: File? = null
 
@@ -25,23 +24,21 @@ class MhtmlResourceManager(
         mutableMapOf<String, File>()
 
     @Synchronized
-    fun prepare(
-        document: MhtmlDocument
-    ): File {
+    fun prepare(document: MhtmlDocument): File {
 
         cleanupCurrent()
 
-        if (!resourceDirectory.exists()) {
-            if (!resourceDirectory.mkdirs()) {
-                throw IOException(
-                    "Could not create MHTML resource directory."
-                )
-            }
+        if (!resourceDirectory.exists() &&
+            !resourceDirectory.mkdirs()
+        ) {
+            throw IOException(
+                "Could not create MHTML resource directory."
+            )
         }
 
         val directory = File(
             resourceDirectory,
-            "document_${System.currentTimeMillis()}"
+            "document_${UUID.randomUUID()}"
         )
 
         if (!directory.mkdirs()) {
@@ -53,21 +50,25 @@ class MhtmlResourceManager(
         currentDirectory = directory
         resourceMap.clear()
 
-        for (part in document.parts) {
+        try {
+            document.parts.forEach { part ->
 
-            if (part === document.mainPart) {
-                continue
+                if (part === document.mainPart) {
+                    return@forEach
+                }
+
+                val file = writeResource(
+                    directory,
+                    part
+                )
+
+                registerAliases(part, file)
             }
-
-            val file = writeResource(
-                directory,
-                part
-            )
-
-            registerAliases(
-                part,
-                file
-            )
+        } catch (error: Exception) {
+            deleteRecursivelySafely(directory)
+            currentDirectory = null
+            resourceMap.clear()
+            throw error
         }
 
         return directory
@@ -78,10 +79,7 @@ class MhtmlResourceManager(
         part: MhtmlPart
     ): File {
 
-        val extension = extensionFor(
-            part.contentType
-        )
-
+        val extension = extensionFor(part.contentType)
         val identifier = stableIdentifier(part)
 
         val file = File(
@@ -102,54 +100,61 @@ class MhtmlResourceManager(
         file: File
     ) {
 
-        part.contentId
-            ?.let { contentId ->
-                val normalized = normalizeContentId(
-                    contentId
-                )
+        // Generated filename
+        registerAlias(file.name, file)
 
-                if (normalized.isNotBlank()) {
-                    resourceMap[
-                        "cid:$normalized"
-                    ] = file
+        // Absolute file path
+        registerAlias(file.absolutePath, file)
 
-                    resourceMap[
-                        normalized
-                    ] = file
-                }
+        // Content-ID aliases
+        part.contentId?.let { contentId ->
+
+            val normalized = normalizeContentId(contentId)
+
+            if (normalized.isNotBlank()) {
+                registerAlias(normalized, file)
+                registerAlias("cid:$normalized", file)
+                registerAlias("cid:<$normalized>", file)
             }
+        }
 
-        part.contentLocation
-            ?.let { location ->
+        // Content-Location aliases
+        part.contentLocation?.let { location ->
 
-                val normalized = normalizeLocation(
-                    location
-                )
+            val normalized = normalizeLocation(location)
 
-                if (normalized.isNotBlank()) {
-                    resourceMap[
-                        normalized
-                    ] = file
-                }
+            if (normalized.isNotBlank()) {
+                registerAlias(normalized, file)
 
-                val path = try {
-                    Uri.parse(location).lastPathSegment
+                val uri = try {
+                    Uri.parse(location)
                 } catch (_: Exception) {
                     null
                 }
 
+                val path = uri?.lastPathSegment
+
                 if (!path.isNullOrBlank()) {
-                    resourceMap[
-                        path.lowercase(Locale.ROOT)
-                    ] = file
+                    registerAlias(path, file)
                 }
             }
+        }
+    }
+
+    private fun registerAlias(
+        alias: String,
+        file: File
+    ) {
+
+        val normalized = normalizeReference(alias)
+
+        if (normalized.isNotBlank()) {
+            resourceMap[normalized] = file
+        }
     }
 
     @Synchronized
-    fun resolve(
-        reference: String
-    ): File? {
+    fun resolve(reference: String): File? {
 
         val value = reference.trim()
 
@@ -159,21 +164,48 @@ class MhtmlResourceManager(
 
         val normalized = normalizeReference(value)
 
-        return resourceMap[normalized]
-            ?: resourceMap[
-                normalized.substringAfterLast('/')
-            ]
+        resourceMap[normalized]?.let {
+            if (it.exists()) return it
+        }
+
+        // Try resolving URL path without query or fragment.
+        val path = try {
+            Uri.parse(value).path
+        } catch (_: Exception) {
+            null
+        }
+
+        if (!path.isNullOrBlank()) {
+            val normalizedPath = normalizeReference(path)
+
+            resourceMap[normalizedPath]?.let {
+                if (it.exists()) return it
+            }
+
+            val lastSegment = path.substringAfterLast('/')
+
+            resourceMap[
+                normalizeReference(lastSegment)
+            ]?.let {
+                if (it.exists()) return it
+            }
+        }
+
+        // Try filename as a final fallback.
+        val filename = normalized.substringAfterLast('/')
+
+        return resourceMap[filename]?.takeIf {
+            it.exists()
+        }
     }
 
     @Synchronized
-    fun getResourceUrl(
-        reference: String
-    ): String? {
+    fun getResourceUrl(reference: String): String? {
 
         val file = resolve(reference)
             ?: return null
 
-        if (!file.exists()) {
+        if (!file.exists() || !file.isFile) {
             return null
         }
 
@@ -202,21 +234,19 @@ class MhtmlResourceManager(
         cleanupCurrent()
 
         if (resourceDirectory.exists()) {
-            resourceDirectory.listFiles()?.forEach {
-                deleteRecursivelySafely(it)
+            resourceDirectory.listFiles()?.forEach { file ->
+                deleteRecursivelySafely(file)
             }
         }
     }
 
-    private fun deleteRecursivelySafely(
-        file: File
-    ) {
+    private fun deleteRecursivelySafely(file: File) {
 
         if (!file.exists()) return
 
         if (file.isDirectory) {
-            file.listFiles()?.forEach {
-                deleteRecursivelySafely(it)
+            file.listFiles()?.forEach { child ->
+                deleteRecursivelySafely(child)
             }
         }
 
@@ -227,30 +257,37 @@ class MhtmlResourceManager(
         part: MhtmlPart
     ): String {
 
-        val source = listOf(
-            part.contentId.orEmpty(),
-            part.contentLocation.orEmpty(),
-            part.contentType
-        ).joinToString("|")
+        val digest = MessageDigest.getInstance("SHA-256")
 
-        val digest = MessageDigest.getInstance(
-            "SHA-256"
-        ).digest(
-            source.toByteArray(Charsets.UTF_8)
+        digest.update(
+            part.contentId.orEmpty().toByteArray(Charsets.UTF_8)
         )
 
-        return digest.take(12).joinToString("") {
-            "%02x".format(it)
-        }
+        digest.update(
+            part.contentLocation.orEmpty().toByteArray(Charsets.UTF_8)
+        )
+
+        digest.update(
+            part.contentType.toByteArray(Charsets.UTF_8)
+        )
+
+        digest.update(part.data)
+
+        return digest.digest()
+            .take(16)
+            .joinToString("") {
+                "%02x".format(it)
+            }
     }
 
-    private fun extensionFor(
-        contentType: String
-    ): String {
+    private fun extensionFor(contentType: String): String {
 
-        return when (
-            contentType.lowercase(Locale.ROOT)
-        ) {
+        val type = contentType
+            .substringBefore(";")
+            .trim()
+            .lowercase(Locale.ROOT)
+
+        return when (type) {
 
             "image/jpeg",
             "image/jpg" -> "jpg"
@@ -260,6 +297,7 @@ class MhtmlResourceManager(
             "image/webp" -> "webp"
             "image/svg+xml" -> "svg"
             "image/bmp" -> "bmp"
+
             "image/x-icon",
             "image/vnd.microsoft.icon" -> "ico"
 
@@ -267,13 +305,17 @@ class MhtmlResourceManager(
             "text/html" -> "html"
             "text/plain" -> "txt"
 
-            "font/woff" -> "woff"
-            "font/woff2" -> "woff2"
+            "font/woff",
             "application/font-woff" -> "woff"
+
+            "font/woff2",
             "application/font-woff2" -> "woff2"
+
             "application/vnd.ms-fontobject" -> "eot"
+
             "font/ttf",
             "application/x-font-ttf" -> "ttf"
+
             "font/otf",
             "application/x-font-opentype" -> "otf"
 
@@ -281,31 +323,23 @@ class MhtmlResourceManager(
         }
     }
 
-    private fun normalizeContentId(
-        value: String
-    ): String {
+    private fun normalizeContentId(value: String): String {
 
         return value
             .trim()
             .removePrefix("<")
             .removeSuffix(">")
             .removePrefix("cid:")
-            .lowercase(Locale.ROOT)
-    }
-
-    private fun normalizeLocation(
-        value: String
-    ): String {
-
-        return value
             .trim()
-            .replace("\\", "/")
             .lowercase(Locale.ROOT)
     }
 
-    private fun normalizeReference(
-        value: String
-    ): String {
+    private fun normalizeLocation(value: String): String {
+
+        return normalizeReference(value)
+    }
+
+    private fun normalizeReference(value: String): String {
 
         val decoded = try {
             Uri.decode(value)
@@ -313,18 +347,19 @@ class MhtmlResourceManager(
             value
         }
 
-        return decoded
+        val cleaned = decoded
             .trim()
             .removeSurrounding("\"")
             .removeSurrounding("'")
             .replace("\\", "/")
             .lowercase(Locale.ROOT)
-            .let {
-                if (it.startsWith("cid:")) {
-                    "cid:" + normalizeContentId(it)
-                } else {
-                    it
-                }
-            }
+
+        if (cleaned.startsWith("cid:")) {
+            return "cid:" + normalizeContentId(cleaned)
+        }
+
+        return cleaned
+            .substringBefore("#")
+            .substringBefore("?")
     }
 }
