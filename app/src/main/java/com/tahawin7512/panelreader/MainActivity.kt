@@ -690,6 +690,8 @@ class MainActivity : Activity() {
                     "application/zip",
                     "application/vnd.comicbook+zip",
                     "application/octet-stream"
+                    "application/x-mimearchive",
+                    "message/rfc822"
                 )
             )
         }
@@ -777,6 +779,12 @@ class MainActivity : Activity() {
         val mime = contentResolver.getType(uri) ?: ""
 
         when {
+            extension == "mhtml" ||
+            extension == "mht" ||
+                mime == "application/x-mimearchive" ||
+                mime == "message/rfc822" -> {
+                saveMhtmlToHistory(uri, name)
+            }
             extension == "pdf" ||
                 mime == "application/pdf" -> {
                 saveFileToHistory(uri, name, "pdf")
