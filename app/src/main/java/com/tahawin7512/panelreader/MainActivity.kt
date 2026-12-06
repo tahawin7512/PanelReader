@@ -533,18 +533,19 @@ class MainActivity : Activity() {
             elevation = dp(1).toFloat()
             isClickable = true
             setOnClickListener {
-               if (item.type == "mhtml") {
-                  openMhtmlHistoryItem(item)
-               } else {
-                  openHistoryItem(item)
-               }
+                if (item.type == "mhtml") {
+                    openMhtmlHistoryItem(item)
+                } else {
+                    openHistoryItem(item)
+                }
             }
+        }
 
         val icon = TextView(this).apply {
             text = when (item.type) {
-               "pdf" -> "PDF"
-               "mhtml" -> "MHT"
-               else -> "CBZ"
+                "pdf" -> "PDF"
+                "mhtml" -> "MHT"
+                else -> "CBZ"
             }
             textSize = 12f
             typeface = Typeface.DEFAULT_BOLD
@@ -696,7 +697,7 @@ class MainActivity : Activity() {
                     "image/*",
                     "application/zip",
                     "application/vnd.comicbook+zip",
-                    "application/octet-stream"
+                    "application/octet-stream",
                     "application/x-mimearchive",
                     "message/rfc822"
                 )
@@ -746,7 +747,8 @@ class MainActivity : Activity() {
             incoming.getParcelableExtra(Intent.EXTRA_STREAM)
         }
     }
-        private fun getDisplayName(uri: Uri): String {
+
+    private fun getDisplayName(uri: Uri): String {
         var name = ""
 
         try {
@@ -792,6 +794,7 @@ class MainActivity : Activity() {
                 mime == "message/rfc822" -> {
                 saveMhtmlToHistory(uri, name)
             }
+
             extension == "pdf" ||
                 mime == "application/pdf" -> {
                 saveFileToHistory(uri, name, "pdf")
