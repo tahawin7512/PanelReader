@@ -214,11 +214,14 @@ class MhtmlReaderActivity : Activity() {
             RegexOption.IGNORE_CASE
         )
 
-        html = if (headPattern.containsMatchIn(html)) {
+        val headMatch = headPattern.find(html)
 
-            headPattern.replaceFirst(html) {
-                it.value + injectedBase
-            }
+        html = if (headMatch != null) {
+
+            html.replaceRange(
+                headMatch.range,
+                headMatch.value + injectedBase
+            )
 
         } else {
 
