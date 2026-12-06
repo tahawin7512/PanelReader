@@ -27,6 +27,8 @@ import java.io.File
 import java.io.FileOutputStream
 import java.util.UUID
 import java.util.zip.ZipInputStream
+import com.tahawin7512.panelreader.mhtml.saveMhtmlToHistory
+import com.tahawin7512.panelreader.mhtml.openMhtmlHistoryItem
 
 class MainActivity : Activity() {
 
