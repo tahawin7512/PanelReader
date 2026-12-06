@@ -34,7 +34,6 @@ class MhtmlReaderActivity : Activity() {
     private val executor = Executors.newSingleThreadExecutor()
 
     private var preparedDirectory: File? = null
-    private var documentLoaded = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -57,8 +56,10 @@ class MhtmlReaderActivity : Activity() {
 
             settings.javaScriptEnabled = false
             settings.domStorageEnabled = false
+
             settings.allowFileAccess = true
             settings.allowContentAccess = false
+
             settings.allowFileAccessFromFileURLs = false
             settings.allowUniversalAccessFromFileURLs = false
 
@@ -70,7 +71,7 @@ class MhtmlReaderActivity : Activity() {
                     view: WebView?,
                     request: WebResourceRequest?
                 ): Boolean {
-
+                    // Block navigation away from the document.
                     return true
                 }
 
@@ -120,14 +121,18 @@ class MhtmlReaderActivity : Activity() {
             return
         }
 
-        val uri = Uri.parse(uriText)
+        val uri = try {
+            Uri.parse(uriText)
+        } catch (_: Exception) {
+            showError("Invalid MHTML file URI.")
+            return
+        }
 
         executor.execute {
 
             try {
 
-                val input = contentResolver
-                    .openInputStream(uri)
+                val input = contentResolver.openInputStream(uri)
                     ?: throw IllegalStateException(
                         "Cannot read selected MHTML file."
                     )
@@ -138,9 +143,7 @@ class MhtmlReaderActivity : Activity() {
 
                 val document = MhtmlParser.parse(bytes)
 
-                val directory = resourceManager.prepare(
-                    document
-                )
+                val directory = resourceManager.prepare(document)
 
                 preparedDirectory = directory
 
@@ -156,20 +159,20 @@ class MhtmlReaderActivity : Activity() {
                     }
 
                     webView.loadDataWithBaseURL(
-                        Uri.fromFile(directory).toString() + "/",
+                        Uri.fromFile(directory).toString().trimEnd('/') + "/",
                         html,
                         "text/html",
                         "UTF-8",
                         null
                     )
 
-                    documentLoaded = true
                     progressBar.visibility = View.GONE
                 }
 
             } catch (error: Exception) {
 
                 runOnUiThread {
+
                     if (!isFinishing && !isDestroyed) {
                         showError(
                             error.message
@@ -188,37 +191,137 @@ class MhtmlReaderActivity : Activity() {
 
         var html = originalHtml
 
-        val baseTag = Regex(
+        // Remove existing base tags.
+        html = Regex(
             "<base\\b[^>]*>",
             RegexOption.IGNORE_CASE
-        )
-
-        html = baseTag.replace(html, "")
+        ).replace(html, "")
 
         val localBase = Uri.fromFile(directory)
             .toString()
             .trimEnd('/') + "/"
 
-        val injectedBase = """
-            <base href="$localBase">
-        """.trimIndent()
+        // Rewrite embedded resource references.
+        html = rewriteHtmlResources(html)
+
+        // Rewrite CSS inside style attributes and style blocks.
+        html = rewriteInlineCss(html)
+
+        val injectedBase = """<base href="$localBase">"""
 
         val headPattern = Regex(
-            "<head[^>]*>",
+            "<head\\b[^>]*>",
             RegexOption.IGNORE_CASE
         )
 
         html = if (headPattern.containsMatchIn(html)) {
-            headPattern.replaceFirst(
-                html
-            ) {
+
+            headPattern.replaceFirst(html) {
                 it.value + injectedBase
             }
+
         } else {
+
             "<head>$injectedBase</head>$html"
         }
 
         return html
+    }
+
+    private fun rewriteHtmlResources(
+        html: String
+    ): String {
+
+        val attributePattern = Regex(
+            """(?i)\b(src|href|poster|background)\s*=\s*(["'])(.*?)\2"""
+        )
+
+        return attributePattern.replace(html) { match ->
+
+            val attribute = match.groupValues[1]
+            val quote = match.groupValues[2]
+            val originalReference = match.groupValues[3]
+
+            val localUrl = resolveResourceUrl(originalReference)
+
+            if (localUrl != null) {
+                "$attribute=$quote$localUrl$quote"
+            } else {
+                match.value
+            }
+        }
+    }
+
+    private fun rewriteInlineCss(
+        html: String
+    ): String {
+
+        val styleAttributePattern = Regex(
+            """(?i)(style\s*=\s*)(["'])(.*?)\2"""
+        )
+
+        var result = styleAttributePattern.replace(html) { match ->
+
+            val prefix = match.groupValues[1]
+            val quote = match.groupValues[2]
+            val css = match.groupValues[3]
+
+            "$prefix$quote${rewriteCss(css)}$quote"
+        }
+
+        val styleBlockPattern = Regex(
+            """(?is)(<style\b[^>]*>)(.*?)(</style\s*>)"""
+        )
+
+        result = styleBlockPattern.replace(result) { match ->
+
+            val opening = match.groupValues[1]
+            val css = match.groupValues[2]
+            val closing = match.groupValues[3]
+
+            opening + rewriteCss(css) + closing
+        }
+
+        return result
+    }
+
+    private fun rewriteCss(css: String): String {
+
+        val urlPattern = Regex(
+            """(?i)url\(\s*(["']?)(.*?)\1\s*\)"""
+        )
+
+        return urlPattern.replace(css) { match ->
+
+            val quote = match.groupValues[1]
+            val reference = match.groupValues[2].trim()
+
+            val localUrl = resolveResourceUrl(reference)
+
+            if (localUrl != null) {
+                "url($quote$localUrl$quote)"
+            } else {
+                match.value
+            }
+        }
+    }
+
+    private fun resolveResourceUrl(
+        reference: String
+    ): String? {
+
+        val value = reference.trim()
+
+        if (
+            value.isBlank() ||
+            value.startsWith("#") ||
+            value.startsWith("data:", ignoreCase = true) ||
+            value.startsWith("javascript:", ignoreCase = true)
+        ) {
+            return null
+        }
+
+        return resourceManager.getResourceUrl(value)
     }
 
     private fun interceptLocalResource(
@@ -228,47 +331,78 @@ class MhtmlReaderActivity : Activity() {
         val uri = try {
             Uri.parse(url)
         } catch (_: Exception) {
+            return blockedResponse()
+        }
+
+        val scheme = uri.scheme?.lowercase(Locale.ROOT)
+
+        // Allow embedded data resources.
+        if (scheme == "data") {
             return null
         }
 
-        val reference = when (
-            uri.scheme?.lowercase(Locale.ROOT)
-        ) {
-
-            "file" -> {
-                uri.lastPathSegment ?: return null
-            }
-
-            "cid" -> {
-                "cid:${uri.schemeSpecificPart}"
-            }
-
-            else -> return null
+        // Only local resources are allowed.
+        if (scheme != "file" && scheme != "cid") {
+            return blockedResponse()
         }
 
-        val file = resourceManager.resolve(reference)
-            ?: return null
+        val file = resourceManager.resolve(url)
+            ?: resourceManager.resolve(
+                uri.lastPathSegment.orEmpty()
+            )
+            ?: return blockedResponse()
 
         if (!file.exists() || !file.isFile) {
-            return null
+            return blockedResponse()
         }
 
         return try {
 
-            WebResourceResponse(
-                mimeTypeFor(file),
-                "UTF-8",
-                FileInputStream(file)
-            )
+            val mimeType = mimeTypeFor(file)
+
+            if (mimeType == "text/css") {
+
+                val css = FileInputStream(file).use {
+                    it.bufferedReader(Charsets.UTF_8).readText()
+                }
+
+                val rewrittenCss = rewriteCss(css)
+
+                WebResourceResponse(
+                    mimeType,
+                    "UTF-8",
+                    ByteArrayInputStream(
+                        rewrittenCss.toByteArray(Charsets.UTF_8)
+                    )
+                )
+
+            } else {
+
+                WebResourceResponse(
+                    mimeType,
+                    null,
+                    FileInputStream(file)
+                )
+            }
 
         } catch (_: Exception) {
-            null
+            blockedResponse()
         }
     }
 
-    private fun mimeTypeFor(
-        file: File
-    ): String {
+    private fun blockedResponse(): WebResourceResponse {
+
+        return WebResourceResponse(
+            "text/plain",
+            "UTF-8",
+            403,
+            "Forbidden",
+            emptyMap(),
+            ByteArrayInputStream(ByteArray(0))
+        )
+    }
+
+    private fun mimeTypeFor(file: File): String {
 
         return when (
             file.extension.lowercase(Locale.ROOT)
@@ -296,9 +430,9 @@ class MhtmlReaderActivity : Activity() {
         }
     }
 
-    private fun showError(
-        message: String
-    ) {
+    private fun showError(message: String) {
+
+        if (isFinishing || isDestroyed) return
 
         progressBar.visibility = View.GONE
 
@@ -313,19 +447,24 @@ class MhtmlReaderActivity : Activity() {
         setContentView(errorView)
     }
 
+    @Suppress("DEPRECATION")
     override fun onBackPressed() {
         finish()
     }
 
     override fun onDestroy() {
 
-        webView.stopLoading()
-        webView.loadUrl("about:blank")
-        webView.destroy()
+        if (::webView.isInitialized) {
+            webView.stopLoading()
+            webView.loadUrl("about:blank")
+            webView.destroy()
+        }
 
         executor.shutdownNow()
 
-        resourceManager.cleanupCurrent()
+        if (::resourceManager.isInitialized) {
+            resourceManager.cleanupCurrent()
+        }
 
         super.onDestroy()
     }
